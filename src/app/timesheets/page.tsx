@@ -316,7 +316,7 @@ function Timesheets() {
           </div>
           <Field label="Notes"><input value={editing.notes || ''} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></Field>
           <Field label="Reason for change (kept in the audit log)"><input required value={editing.edit_reason || ''} onChange={(e) => setEditing({ ...editing, edit_reason: e.target.value })} placeholder="e.g. Forgot to clock out" /></Field>
-          {editing.id && editing.source === 'kiosk' && <KioskPhotos timesheetId={editing.id} />}
+          {editing.id && <KioskPhotos timesheetId={editing.id} />}
           {editing.id && app.canSeePay && payById.get(editing.id) && <PayBreakdown pay={payById.get(editing.id)!} />}
           {editing.in_lat != null && <div className="muted small">Clock-in location recorded ({editing.in_lat.toFixed(4)}, {editing.in_lng?.toFixed(4)}).</div>}
         </Modal>
@@ -337,7 +337,7 @@ function KioskPhotos({ timesheetId }: { timesheetId: string }) {
         <figure key={p.kind} style={{ margin: 0 }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={p.image} alt={`Clock-${p.kind} photo`} style={{ width: 120, borderRadius: 6, border: '1px solid var(--line)' }} />
-          <figcaption className="muted small">Clock {p.kind}{p.logo_check === 'review' ? <span className="badge warn" style={{ marginLeft: 6 }}>Check logo</span> : p.logo_check === 'pass' ? <span className="badge ok" style={{ marginLeft: 6 }}>Logo seen</span> : null}</figcaption>
+          <figcaption className="muted small">Clock {p.kind}{p.logo_check === 'review' || p.logo_check === 'unchecked' ? <span className="badge warn" style={{ marginLeft: 6 }}>Check logo</span> : p.logo_check === 'pass' ? <span className="badge ok" style={{ marginLeft: 6 }}>Logo seen</span> : null}</figcaption>
         </figure>
       ))}
     </div>

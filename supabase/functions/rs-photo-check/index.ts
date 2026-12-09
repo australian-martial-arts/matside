@@ -30,9 +30,11 @@ Deno.serve(async (req) => {
     const { data: biz } = await admin.from('rs_businesses').select('name, settings').eq('id', loc.business_id).single();
     const logo = (biz?.settings as Record<string, string> | null)?.photo_logo_ref || null;
 
-    let result = 'unchecked'; let reason: string | null = null;
+    let result = 'unchecked'; let reason: string | null = 'No logo uploaded or no Anthropic key';
     // The Anthropic key saved in Supabase secrets (ANTHROPIC_API_KEY or similar)
-    const keyName = Object.keys(Deno.env.toObject()).find((k) => /anthropic|claude/i.test(k) && /key|token/i.test(k));
+    const names = Object.keys(Deno.env.toObject());
+    const keyName = ['ANTHROPIC_API_KEY', 'ANTHROPIC_KEY', 'CLAUDE_API_KEY'].find((n) => names.includes(n))
+      || names.find((k) => /anthropic/i.test(k) && /key/i.test(k)) || names.find((k) => /claude/i.test(k) && /api.?key/i.test(k));
     const key = keyName ? Deno.env.get(keyName) : undefined;
     if (key && logo && split(logo)) {
       const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -58,7 +60,7 @@ Deno.serve(async (req) => {
         if (!visible) return json({ ok: false, reason: 'The AMA logo isn\'t in the photo. Stand so the logo is behind you and try again.' });
         result = 'pass';
       } else {
-        reason = `Logo check unavailable (${r.status})`; // fall through as unchecked so staff aren't locked out
+        reason = `Logo check unavailable (${r.status}, using ${keyName})`; // fall through as unchecked so staff aren't locked out
       }
     }
     await admin.from('rs_photo_checks').insert({ member_id: me.id, photo_sha: await sha256(photo), result, reason });
