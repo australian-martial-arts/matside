@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Shell, initials } from '@/components/Shell';
 import { Empty, Modal } from '@/components/ui';
-import { LocationPill, DateNav } from '@/components/LocationPill';
+import { DateNav } from '@/components/LocationPill';
 import { useApp } from '@/lib/app';
 import { supabase } from '@/lib/supabase';
 import { addDays, fmtDay, fmtTime, localDate, paidHours, range, startOfWeek, today, zoned } from '@/lib/time';
@@ -26,8 +26,6 @@ function Schedule() {
   const [week, setWeek] = useState(() => startOfWeek(t, biz.week_start));
   const [day, setDay] = useState(t);
   const [mine, setMine] = useState(false);
-  const myLocs = me && (app.memberLocations[me.id] || []).length ? app.memberLocations[me.id] : app.locations.map((l) => l.id);
-  const locs = app.locations.filter((l) => !l.archived && (app.isManager || myLocs.includes(l.id)));
   const loc = app.locationId;
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,7 +33,6 @@ function Schedule() {
 
   // Phones get the day list, bigger screens the week columns
   useEffect(() => { if (window.matchMedia('(min-width: 861px)').matches) setMode('week'); }, []);
-  const chooseLoc = app.setLocationId;
 
   const dates = range(week, 7);
   const load = useCallback(async () => {
@@ -78,7 +75,6 @@ function Schedule() {
   return (
     <div className="sched">
       <div className="sched-bar">
-        <LocationPill locations={locs} value={loc} onChange={chooseLoc} allowAll={locs.length > 1} />
         <DateNav label={label} onPrev={() => (mode === 'week' ? go(-1) : goDay(addDays(day, -1)))} onNext={() => (mode === 'week' ? go(1) : goDay(addDays(day, 1)))} onToday={() => { setWeek(startOfWeek(t, biz.week_start)); setDay(t); }} />
         <div className="seg">
           <button className={mode === 'day' ? 'on' : ''} onClick={() => setMode('day')}>Day</button>

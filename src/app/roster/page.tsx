@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Shell } from '@/components/Shell';
 import { Field, Modal, Stat } from '@/components/ui';
-import { LocationPill, DateNav } from '@/components/LocationPill';
+import { DateNav } from '@/components/LocationPill';
 import { initials } from '@/components/Shell';
 import { ISearch } from '@/components/Icons';
 import { useApp } from '@/lib/app';
@@ -32,7 +32,6 @@ function Roster() {
   const [staffQ, setStaffQ] = useState('');
   const [pendingLeave, setPendingLeave] = useState(0);
   const locFilter = app.locationId;
-  const setLocFilter = app.setLocationId;
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -415,7 +414,6 @@ function Roster() {
       </div>
 
       <div className="roster-toolbar">
-        <LocationPill locations={visibleLocations} value={locFilter} onChange={setLocFilter} allowAll={visibleLocations.length > 1} />
         <DateNav label={periodLabel} onPrev={() => setStart(addDays(start, -days))} onNext={() => setStart(addDays(start, days))}
           onToday={() => setStart(days === 1 ? todayStr : startOfWeek(todayStr, biz.week_start))} />
         <select className="inline view-pill" value={`${groupBy}:${days}`} aria-label="View" onChange={(e) => {

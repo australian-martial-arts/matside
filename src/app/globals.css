@@ -618,3 +618,14 @@ select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0
   .has-tab-title .page-head > h1 { display: none; }
   .has-tab-title .page-head:empty { display: none; }
 }
+/* Schedule controls on phones: date on one row, view switches on the next */
+@media (max-width: 860px) {
+  .sched-bar .date-nav { flex: 1 1 100%; }
+  .sched-bar .seg { flex: 1; }
+  .sched-bar .seg button { flex: 1; }
+}
+@media (max-width: 860px) {
+  .sched-bar .grow, .sched-bar > a.btn { display: none; }
+  .sched-bar .seg { flex: 1 1 0; min-width: 0; display: flex; }
+  .sched-bar .seg button { flex: 1 1 0; padding: 4px 8px; white-space: nowrap; }
+}
