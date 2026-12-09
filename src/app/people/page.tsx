@@ -11,6 +11,7 @@ type Draft = {
   id?: string; display_name: string; email: string; phone: string; role: Member['role']; employment_type: string;
   job_title: string; base_rate: string; can_see_pay: boolean; locations: string[]; areas: string[];
   emergency_name: string; emergency_phone: string; dob: string; status: Member['status'];
+  pay_template_id: string; junior_override: boolean;
 };
 
 export default function PeoplePage() {
@@ -38,7 +39,7 @@ function People() {
   const openNew = () => setDraft({
     display_name: '', email: '', phone: '', role: 'employee', employment_type: 'casual', job_title: 'Instructor', base_rate: '',
     can_see_pay: false, locations: app.managedLocationIds.length === 1 ? [...app.managedLocationIds] : [], areas: [],
-    emergency_name: '', emergency_phone: '', dob: '', status: 'invited',
+    emergency_name: '', emergency_phone: '', dob: '', status: 'invited', pay_template_id: '', junior_override: false,
   });
   const openEdit = (m: Member) => {
     const p = app.privates[m.id];
@@ -47,6 +48,7 @@ function People() {
       job_title: m.job_title || '', base_rate: app.pay[m.id] != null ? String(app.pay[m.id]) : '', can_see_pay: m.can_see_pay,
       locations: app.memberLocations[m.id] || [], areas: app.memberAreas[m.id] || [],
       emergency_name: p?.emergency_name || '', emergency_phone: p?.emergency_phone || '', dob: p?.dob || '', status: m.status,
+      pay_template_id: app.payInfo[m.id]?.pay_template_id || '', junior_override: !!app.payInfo[m.id]?.junior_override,
     });
   };
 
@@ -91,8 +93,9 @@ function People() {
         ? await supabase.from('rs_member_private').update(priv).eq('member_id', id)
         : await supabase.from('rs_member_private').insert(priv);
       if (pe) throw /duplicate/i.test(pe.message) ? new Error('Someone in this business already has that email address') : pe;
-      if (app.canSeePay && draft.base_rate !== '') {
-        const { error } = await supabase.from('rs_member_pay').upsert({ member_id: id, business_id: biz, base_rate: Number(draft.base_rate), updated_at: new Date().toISOString() });
+      if (app.canSeePay && (draft.base_rate !== '' || draft.pay_template_id || draft.junior_override || app.payInfo[id])) {
+        const { error } = await supabase.from('rs_member_pay').upsert({ member_id: id, business_id: biz, base_rate: Number(draft.base_rate) || 0,
+          pay_template_id: draft.pay_template_id || null, junior_override: draft.junior_override, updated_at: new Date().toISOString() });
         if (error) throw error;
       }
       // Locations and areas I manage: replace with the selection; leave others alone
@@ -192,12 +195,27 @@ function People() {
                 </select>
               </Field>
               {app.canSeePay && (
-                <Field label="Base hourly rate (AUD)" hint="Award rules come in a later phase">
+                <Field label="Base hourly rate (AUD)" hint="Adult ordinary rate. Penalties, loadings and junior rates are applied by the pay rules.">
                   <input type="number" min={0} step="0.01" value={draft.base_rate} onChange={(e) => setDraft({ ...draft, base_rate: e.target.value })} />
                 </Field>
               )}
-              <Field label="Date of birth" hint="Used later for junior rates"><input type="date" value={draft.dob} onChange={(e) => setDraft({ ...draft, dob: e.target.value })} /></Field>
+              {app.canSeePay && (
+                <Field label="Pay rules">
+                  <select value={draft.pay_template_id} onChange={(e) => setDraft({ ...draft, pay_template_id: e.target.value })}>
+                    <option value="">Business default</option>
+                    {app.templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                </Field>
+              )}
+              <Field label="Date of birth" hint="Used for junior rates"><input type="date" value={draft.dob} onChange={(e) => setDraft({ ...draft, dob: e.target.value })} /></Field>
             </div>
+            {app.canSeePay && draft.dob && (() => {
+              const age = Math.floor((Date.now() - new Date(draft.dob).getTime()) / (365.25 * 864e5));
+              return age < 21 ? (
+                <label className="check"><input type="checkbox" checked={draft.junior_override} onChange={(e) => setDraft({ ...draft, junior_override: e.target.checked })} />
+                  Pay adult rate (override junior rate; they are {age})</label>
+              ) : null;
+            })()}
             {app.isAdmin && draft.role !== 'system_admin' && (
               <label className="check"><input type="checkbox" checked={draft.can_see_pay} onChange={(e) => setDraft({ ...draft, can_see_pay: e.target.checked })} />Can see pay rates and wage costs</label>
             )}

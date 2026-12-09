@@ -1,11 +1,13 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Shell } from '@/components/Shell';
 import { Empty, Field, StatusBadge } from '@/components/ui';
 import { useApp } from '@/lib/app';
 import { supabase, errMsg } from '@/lib/supabase';
 import { fmtDateTime, fmtDay, fmtHours, fmtTime, localDate, paidHours, today } from '@/lib/time';
 import type { Notification, Shift, Timesheet } from '@/lib/types';
+import { PayBreakdown } from '@/components/PayBreakdown';
+import { fmtMoney } from '@/lib/time';
 
 export default function MePage() {
   return <Shell><Me /></Shell>;
@@ -38,6 +40,7 @@ function Me() {
   const [needLocation, setNeedLocation] = useState(false);
   const [unschedLoc, setUnschedLoc] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  const [openPay, setOpenPay] = useState<string | null>(null);
 
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 15000); return () => clearInterval(t); }, []);
 
@@ -61,6 +64,11 @@ function Me() {
     setNotes((n.data || []) as Notification[]);
   }, [me]);
   useEffect(() => { load(); }, [load]);
+
+  const recentPay = useMemo(() => {
+    if (!me || !app.payInfo[me.id]) return new Map();
+    return app.payBlocks(me.id, recent.filter((t) => t.clock_out).map((t) => ({ id: t.id, start: t.clock_in, end: t.clock_out!, break_minutes: t.break_minutes })));
+  }, [me, recent, app]);
 
   if (!me) return <div className="card">You are signed in as an administrator without a staff profile in {biz.name}.</div>;
 
@@ -185,18 +193,25 @@ function Me() {
           </div>
 
           <div className="card">
-            <h2>Recent hours</h2>
+            <h2>Recent hours and expected pay</h2>
             {recent.length === 0 ? <Empty>No completed shifts yet.</Empty> : (
               <div className="list">
-                {recent.map((t) => (
-                  <div key={t.id} className="item">
-                    <div className="grow">
-                      <strong>{fmtDay(localDate(t.clock_in, tz), 'EEE d MMM')}</strong> {fmtTime(t.clock_in, tz)} – {fmtTime(t.clock_out!, tz)}
-                      <div className="muted small">{fmtHours(paidHours(t.clock_in, t.clock_out, t.break_minutes))} hours · {t.break_minutes} min break</div>
+                {recent.map((t) => {
+                  const p = recentPay.get(t.id);
+                  return (
+                    <div key={t.id} style={{ borderBottom: '1px solid var(--line-2)' }}>
+                      <div className="item" style={{ borderBottom: 0, cursor: p ? 'pointer' : undefined }} onClick={() => p && setOpenPay(openPay === t.id ? null : t.id)}>
+                        <div className="grow">
+                          <strong>{fmtDay(localDate(t.clock_in, tz), 'EEE d MMM')}</strong> {fmtTime(t.clock_in, tz)} – {fmtTime(t.clock_out!, tz)}
+                          <div className="muted small">{fmtHours(paidHours(t.clock_in, t.clock_out, t.break_minutes))} hours · {t.break_minutes} min break{p ? ` · expected ${fmtMoney(p.amount)}` : ''}</div>
+                        </div>
+                        {p && <span className="small muted">{openPay === t.id ? 'Hide' : 'Why?'}</span>}
+                        <StatusBadge s={t.status} />
+                      </div>
+                      {openPay === t.id && p && <div style={{ paddingBottom: 10 }}><PayBreakdown pay={p} compact /></div>}
                     </div>
-                    <StatusBadge s={t.status} />
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

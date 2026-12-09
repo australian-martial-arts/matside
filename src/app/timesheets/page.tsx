@@ -6,10 +6,12 @@ import { useApp } from '@/lib/app';
 import { supabase, errMsg } from '@/lib/supabase';
 import { addDays, fmtDay, fmtHours, fmtMoney, fmtTime, localDate, localTime, paidHours, startOfWeek, today, zoned } from '@/lib/time';
 import type { Shift, Timesheet } from '@/lib/types';
+import type { PayResult } from '@/lib/pay';
+import { PayBreakdown } from '@/components/PayBreakdown';
 
 const VARIANCE_OK_MIN = 10;
 
-type Row = Timesheet & { shift?: Shift; hours: number; flags: string[]; varianceMin: number | null; rate: number };
+type Row = Timesheet & { shift?: Shift; hours: number; flags: string[]; varianceMin: number | null; rate: number; pay?: PayResult; cost: number };
 
 export default function TimesheetsPage() {
   return <Shell need="office"><Timesheets /></Shell>;
@@ -52,6 +54,17 @@ function Timesheets() {
   const canEdit = (t: Timesheet) => (t.area_id && app.managedAreaIds.includes(t.area_id)) || app.managedLocationIds.includes(t.location_id);
   const visibleLocations = app.locations.filter((l) => !l.archived && (app.isAdmin || app.role === 'advisor' || app.managedLocationIds.includes(l.id)));
 
+  const payById = useMemo(() => {
+    const out = new Map<string, PayResult>();
+    if (!app.canSeePay) return out;
+    const byMember = new Map<string, Timesheet[]>();
+    for (const t of list) if (t.clock_out) (byMember.get(t.member_id) || byMember.set(t.member_id, []).get(t.member_id)!).push(t);
+    for (const [mid, ts] of byMember) {
+      for (const [id, r] of app.payBlocks(mid, ts.map((t) => ({ id: t.id, start: t.clock_in, end: t.clock_out!, break_minutes: t.break_minutes })))) out.set(id, r);
+    }
+    return out;
+  }, [list, app]);
+
   const rows: Row[] = useMemo(() => list
     .filter((t) => (!locFilter || t.location_id === locFilter) && (!statusFilter || t.status === statusFilter))
     .map((t) => {
@@ -73,13 +86,15 @@ function Timesheets() {
       if (hours > 5 && t.break_minutes === 0 && t.clock_out) flags.push('No break');
       if (hours > 12) flags.push('Long shift');
       if (t.source === 'manual') flags.push('Manual');
-      return { ...t, shift, hours, flags, varianceMin, rate: app.pay[t.member_id] || 0 };
-    }), [list, shifts, locFilter, statusFilter, app.pay]);
+      const pay = payById.get(t.id);
+      if (pay?.notes.some((n) => n.startsWith('Overtime'))) flags.push('Overtime');
+      return { ...t, shift, hours, flags, varianceMin, rate: app.pay[t.member_id] || 0, pay, cost: pay?.amount ?? 0 };
+    }), [list, shifts, locFilter, statusFilter, app.pay, payById]);
 
   const pending = rows.filter((r) => r.status === 'pending' && canEdit(r));
   const matching = pending.filter((r) => r.flags.length === 0);
   const totalHours = rows.reduce((h, r) => h + r.hours, 0);
-  const totalCost = rows.reduce((c, r) => c + r.hours * r.rate, 0);
+  const totalCost = rows.reduce((c, r) => c + r.cost, 0);
 
   const setStatus = async (ids: string[], status: Timesheet['status']) => {
     if (!ids.length) return;
@@ -122,18 +137,35 @@ function Timesheets() {
     const src = rows.filter((r) => r.clock_out && (!onlyApproved || r.status === 'approved'));
     if (!src.length) return app.toast(onlyApproved ? 'No approved timesheets in this period' : 'Nothing to export', 'error');
     const head = ['Employee', 'Email', 'Employment type', 'Date', 'Location', 'Area', 'Start', 'End', 'Break (min)', 'Hours',
-      ...(app.canSeePay ? ['Base rate', 'Cost'] : []), 'Status', 'Notes'];
+      ...(app.canSeePay ? ['Base rate', 'Gross pay'] : []), 'Status', 'Notes'];
     const esc = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const lines = src.map((r) => {
       const m = app.members.find((x) => x.id === r.member_id);
       return [m?.display_name, app.privates[r.member_id]?.email || '', m?.employment_type, localDate(r.clock_in, tz), locName(r.location_id), areaName(r.area_id),
         localTime(r.clock_in, tz), localTime(r.clock_out!, tz), r.break_minutes, r.hours.toFixed(2),
-        ...(app.canSeePay ? [r.rate.toFixed(2), (r.hours * r.rate).toFixed(2)] : []), r.status, r.notes || ''].map(esc).join(',');
+        ...(app.canSeePay ? [r.rate.toFixed(2), r.cost.toFixed(2)] : []), r.status, r.notes || ''].map(esc).join(',');
     });
     const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `timesheets-${start}-to-${addDays(start, len - 1)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const exportPayLines = () => {
+    const src = rows.filter((r) => r.clock_out && r.status === 'approved' && r.pay);
+    if (!src.length) return app.toast('No approved timesheets with pay rates in this period', 'error');
+    const esc = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const head = ['Employee', 'Email', 'Date', 'Pay item', 'Hours', 'Rate', 'Amount', 'Explanation'];
+    const lines: string[] = [];
+    for (const r of src) for (const l of r.pay!.lines) {
+      lines.push([name(r.member_id), app.privates[r.member_id]?.email || '', localDate(r.clock_in, tz), l.label, l.hours.toFixed(2), l.rate.toFixed(4), l.amount.toFixed(2), l.explain].map(esc).join(','));
+    }
+    const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `pay-lines-${start}-to-${addDays(start, len - 1)}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -148,6 +180,7 @@ function Timesheets() {
         <div className="row">
           {app.isManager && <button onClick={() => openEdit()}>Add timesheet</button>}
           <button onClick={() => exportCsv(false)}>Export all (CSV)</button>
+          {app.canSeePay && <button onClick={exportPayLines} title="One line per pay item, ready to map to earnings rates in Xero, MYOB or Employment Hero">Export pay lines</button>}
           <button className="primary" onClick={() => exportCsv(true)}>Export approved for payroll</button>
         </div>
       </div>
@@ -155,7 +188,7 @@ function Timesheets() {
       <div className="stats">
         <Stat k="Timesheets" v={rows.length} />
         <Stat k="Hours" v={fmtHours(totalHours)} />
-        {app.canSeePay && <Stat k="Cost (base rates)" v={fmtMoney(totalCost)} />}
+        {app.canSeePay && <Stat k="Gross pay (pay rules)" v={fmtMoney(totalCost)} />}
         <Stat k="Waiting for approval" v={rows.filter((r) => r.status === 'pending').length} />
         <Stat k="Still clocked in" v={rows.filter((r) => r.status === 'open').length} />
       </div>
@@ -208,7 +241,7 @@ function Timesheets() {
                   <td className="nowrap">{fmtTime(r.clock_in, tz)} – {r.clock_out ? fmtTime(r.clock_out, tz) : 'now'}</td>
                   <td className="right">{r.break_minutes}m</td>
                   <td className="right">{fmtHours(r.hours)}</td>
-                  {app.canSeePay && <td className="right">{fmtMoney(r.hours * r.rate)}</td>}
+                  {app.canSeePay && <td className="right">{fmtMoney(r.cost)}</td>}
                   <td>{r.flags.map((f) => <span key={f} className="badge warn" style={{ marginRight: 4 }}>{f}</span>)}</td>
                   <td><StatusBadge s={r.status} /></td>
                 </tr>
@@ -252,6 +285,7 @@ function Timesheets() {
           </div>
           <Field label="Notes"><input value={editing.notes || ''} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></Field>
           <Field label="Reason for change (kept in the audit log)"><input required value={editing.edit_reason || ''} onChange={(e) => setEditing({ ...editing, edit_reason: e.target.value })} placeholder="e.g. Forgot to clock out" /></Field>
+          {editing.id && app.canSeePay && payById.get(editing.id) && <PayBreakdown pay={payById.get(editing.id)!} />}
           {editing.in_lat != null && <div className="muted small">Clock-in location recorded ({editing.in_lat.toFixed(4)}, {editing.in_lng?.toFixed(4)}).</div>}
         </Modal>
       )}

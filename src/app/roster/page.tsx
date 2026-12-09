@@ -5,7 +5,7 @@ import { Field, Modal, Stat } from '@/components/ui';
 import { useApp } from '@/lib/app';
 import { supabase, errMsg } from '@/lib/supabase';
 import { addDays, fmtDay, fmtHours, fmtMoney, fmtTime, localDate, localTime, paidHours, range, startOfWeek, today, zoned } from '@/lib/time';
-import { blocksFor, shiftCost, shiftWarnings } from '@/lib/roster';
+import { blocksFor, shiftWarnings } from '@/lib/roster';
 import type { Area, Availability, LeaveRequest, Shift } from '@/lib/types';
 
 type GroupBy = 'area' | 'staff';
@@ -73,10 +73,24 @@ function Roster() {
   }, [biz.id, fromIso, toIso, app, start, days]);
   useEffect(() => { load(); }, [load]);
 
+  // Award-aware cost per shift (weekly overtime counted across each person's shifts)
+  const shiftPay = useMemo(() => {
+    const out = new Map<string, number>();
+    if (!app.canSeePay) return out;
+    const byMember = new Map<string, Shift[]>();
+    for (const s of shifts) if (s.member_id) (byMember.get(s.member_id) || byMember.set(s.member_id, []).get(s.member_id)!).push(s);
+    for (const [mid, list] of byMember) {
+      const res = app.payBlocks(mid, list.map((s) => ({ id: s.id, start: s.start_at, end: s.end_at, break_minutes: s.break_minutes })));
+      for (const [id, r] of res) out.set(id, r.amount);
+    }
+    return out;
+  }, [shifts, app]);
+  const shiftCost = (s: { id?: string; member_id: string | null }) => (s.id ? shiftPay.get(s.id) || 0 : 0);
+
   const inRange = shifts.filter((s) => s.start_at >= fromIso && s.start_at < toIso && (!locFilter || s.location_id === locFilter));
   const unpublished = inRange.filter((s) => s.has_unpublished_changes && canEditArea(s.area_id));
   const totalHours = inRange.reduce((h, s) => h + paidHours(s.start_at, s.end_at, s.break_minutes), 0);
-  const totalCost = inRange.reduce((c, s) => c + shiftCost(s, app.pay), 0);
+  const totalCost = inRange.reduce((c, s) => c + shiftCost(s), 0);
   const openCount = inRange.filter((s) => !s.member_id).length;
 
   const memberName = (id: string | null) => (id ? app.members.find((m) => m.id === id)?.display_name || 'Unknown' : 'Open shift');
@@ -254,7 +268,7 @@ function Roster() {
   const cols = `minmax(150px, 190px) repeat(${days}, minmax(${days === 1 ? 260 : 130}px, 1fr))`;
   const dayTotals = dates.map((d) => {
     const l = inRange.filter((s) => localDate(s.start_at, tz) === d);
-    return { h: l.reduce((h, s) => h + paidHours(s.start_at, s.end_at, s.break_minutes), 0), c: l.reduce((c, s) => c + shiftCost(s, app.pay), 0) };
+    return { h: l.reduce((h, s) => h + paidHours(s.start_at, s.end_at, s.break_minutes), 0), c: l.reduce((c, s) => c + shiftCost(s), 0) };
   });
   const periodLabel = days === 1 ? fmtDay(start, 'EEEE d MMMM yyyy') : `${fmtDay(start, 'd MMM')} – ${fmtDay(addDays(start, days - 1), 'd MMM yyyy')}`;
   const firstAreaOfLoc = (locId?: string) => editableAreas.find((a) => !locId || a.location_id === locId)?.id;
@@ -276,7 +290,7 @@ function Roster() {
       <div className="stats">
         <Stat k="Shifts" v={inRange.length} />
         <Stat k="Hours" v={fmtHours(totalHours)} />
-        {app.canSeePay && <Stat k="Wage cost (base rates)" v={fmtMoney(totalCost)} />}
+        {app.canSeePay && <Stat k="Wage cost (pay rules)" v={fmtMoney(totalCost)} />}
         <Stat k="Open shifts" v={openCount} />
         <Stat k="Unpublished" v={unpublished.length} />
       </div>
@@ -349,7 +363,7 @@ function Roster() {
           })}
           onOffer={offer}
           areas={editableAreas.length ? app.areas.filter((a) => !a.archived && canEditArea(a.id)) : []}
-          cost={app.canSeePay && editing.member_id ? shiftCost({ member_id: editing.member_id, break_minutes: editing.break_minutes || 0, ...toTimes(editing) }, app.pay) : null}
+          cost={app.canSeePay && editing.member_id ? app.payOne(editing.member_id, { break_minutes: editing.break_minutes || 0, start: toTimes(editing).start_at, end: toTimes(editing).end_at })?.amount ?? null : null}
         />
       )}
     </>
@@ -400,7 +414,7 @@ function ShiftEditor({ editing, setEditing, onSave, onDelete, onEndNow, onOffer,
         Until required (no fixed finish; the real finish comes from the clock-out)
       </label>
       <Field label="Notes"><textarea rows={2} value={editing.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Shown to the staff member" /></Field>
-      {cost !== null && <div className="muted small">Estimated cost at base rate: {fmtMoney(cost)}</div>}
+      {cost !== null && <div className="muted small">Estimated cost with pay rules: {fmtMoney(cost)}</div>}
       {warnings.length > 0 && <div className="alert warn"><strong>Check before saving</strong><ul>{warnings.map((w) => <li key={w}>{w}</li>)}</ul></div>}
       {editing.published && <div className="muted small">This shift is published. Changes reach staff when you publish again.</div>}
     </Modal>
