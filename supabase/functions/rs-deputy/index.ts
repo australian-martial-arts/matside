@@ -97,6 +97,8 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   const areaRows: Row[] = [];
   for (const u of units) {
     const loc = locOf(u.Company); if (!loc) continue;
+    // An area deleted in Matside stays deleted
+    const was = map.get(`unit:${u.Id}`); if (was && !existingAreas.some((x) => x.id === was)) continue;
     if (!map.has(`unit:${u.Id}`)) { const m = existingAreas.find((x) => x.location_id === loc && x.name.toLowerCase() === String(u.OperationalUnitName).toLowerCase()); if (m) map.set(`unit:${u.Id}`, m.id); }
     areaRows.push({ id: idFor('unit', u.Id), business_id: biz, location_id: loc, name: u.OperationalUnitName, colour: u.Colour || '#7B61FF', cost_centre: u.PayrollExportName || null, sort_order: u.RosterSortOrder || 0, archived: !u.Active || u.ShowOnRoster === false });
   }
@@ -107,7 +109,8 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   if (extra.length) await must(db.from('rs_areas').update({ archived: true }).in('id', extra), 'archive old areas');
   log.areas = areaRows.length; log.areas_archived = extra.length;
   await flushMap();
-  const areaOf = (unitId: number) => map.get(`unit:${unitId}`);
+  const liveAreas = new Set(areaRows.map((r) => r.id));
+  const areaOf = (unitId: number) => { const id = map.get(`unit:${unitId}`); return id && liveAreas.has(id) ? id : undefined; };
   const areaLoc = new Map(areaRows.map((r) => [r.id, r.location_id]));
 
   // Staff
