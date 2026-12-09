@@ -31,10 +31,10 @@ npm run dev
 
 ## Deploying
 
-Pushing to `main` builds and deploys to GitHub Pages at `https://theggatonklenner.github.io/matside/`
+Pushing to `main` builds and deploys to GitHub Pages at `https://australian-martial-arts.github.io/matside/`
 (enable Pages with source "GitHub Actions" in the repo settings first).
 
-In Supabase, Authentication > URL Configuration, add `https://theggatonklenner.github.io/matside/**`
+In Supabase, Authentication > URL Configuration, add `https://australian-martial-arts.github.io/matside/**`
 to the redirect URLs so invite and sign-in links land back in the app.
 
 ## Database
