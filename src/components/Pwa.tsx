@@ -44,17 +44,12 @@ export function PwaRegister() {
       } catch { /* offline */ }
     };
     const onVis = () => { if (document.visibilityState === 'visible') check(); };
-    const onClick = (e: MouseEvent) => {
-      const a = (e.target as HTMLElement)?.closest?.('a');
-      if (a && stale && a.href.startsWith(location.origin) && !a.href.includes('#')) { e.preventDefault(); location.href = a.href; }
-    };
     document.addEventListener('visibilitychange', onVis);
-    document.addEventListener('click', onClick, true);
     const t = setInterval(check, 120000);
     setTimeout(check, 5000);
     const onPrompt = (e: Event) => { e.preventDefault(); deferred = e as BIP; listeners.forEach((l) => l()); };
     window.addEventListener('beforeinstallprompt', onPrompt);
-    return () => { window.removeEventListener('beforeinstallprompt', onPrompt); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('click', onClick, true); clearInterval(t); };
+    return () => { window.removeEventListener('beforeinstallprompt', onPrompt); document.removeEventListener('visibilitychange', onVis); clearInterval(t); };
   }, []);
   return null;
 }

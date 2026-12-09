@@ -2,13 +2,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Shell } from '@/components/Shell';
 import { Field, Modal, Stat } from '@/components/ui';
+import { LocationPill, DateNav } from '@/components/LocationPill';
+import { initials } from '@/components/Shell';
+import { ISearch } from '@/components/Icons';
 import { useApp } from '@/lib/app';
 import { supabase, errMsg } from '@/lib/supabase';
 import { addDays, fmtDay, fmtHours, fmtMoney, fmtTime, localDate, localTime, paidHours, range, startOfWeek, today, zoned } from '@/lib/time';
 import { blocksFor, shiftWarnings } from '@/lib/roster';
 import type { Area, Availability, LeaveRequest, Shift } from '@/lib/types';
 
-type GroupBy = 'area' | 'staff';
+type GroupBy = 'week' | 'area' | 'staff';
 type Editing = {
   id?: string; date: string; start: string; end: string; break_minutes: number; area_id: string;
   member_id: string | null; notes: string; until_required: boolean; published: boolean; inProgress: boolean;
@@ -24,7 +27,10 @@ function Roster() {
   const tz = biz.timezone;
   const [days, setDays] = useState<1 | 7 | 14>(7);
   const [start, setStart] = useState(() => startOfWeek(today(tz), biz.week_start));
-  const [groupBy, setGroupBy] = useState<GroupBy>('area');
+  const [groupBy, setGroupByState] = useState<GroupBy>(() => { try { return (localStorage.getItem('matside-roster-view') as GroupBy) || 'week'; } catch { return 'week'; } });
+  const setGroupBy = (g: GroupBy) => { setGroupByState(g); try { localStorage.setItem('matside-roster-view', g); } catch { /* ignore */ } };
+  const [staffQ, setStaffQ] = useState('');
+  const [pendingLeave, setPendingLeave] = useState(0);
   const [locFilter, setLocFilter] = useState<string>('');
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,6 +77,8 @@ function Roster() {
       supabase.from('rs_qual_types').select('id, name, expires, required_area_ids').eq('business_id', biz.id).eq('archived', false),
       supabase.from('rs_member_quals').select('member_id, type_id, expires_on').eq('business_id', biz.id),
     ]);
+    const pl = await supabase.from('rs_leave_requests').select('id', { count: 'exact', head: true }).eq('business_id', biz.id).eq('status', 'pending').lte('start_date', addDays(start, days)).gte('end_date', start);
+    setPendingLeave(pl.count || 0);
     setQualTypes(qt.data || []);
     setMemberQuals(mq.data || []);
     setLeave((l.data || []) as LeaveRequest[]);
@@ -296,6 +304,103 @@ function Roster() {
   const periodLabel = days === 1 ? fmtDay(start, 'EEEE d MMMM yyyy') : `${fmtDay(start, 'd MMM')} – ${fmtDay(addDays(start, days - 1), 'd MMM yyyy')}`;
   const firstAreaOfLoc = (locId?: string) => editableAreas.find((a) => !locId || a.location_id === locId)?.id;
 
+  // ---------- Deputy-style week: one column per day, every shift stacked by start time ----------
+  const nowIso = new Date().toISOString();
+  const weekStats = (() => {
+    const w = inRange.map((x) => warningsFor(x).length > 0);
+    let unavailable = 0;
+    for (const m of rosterMembers) for (const d of dates) if (blocks(m.id, d).some((b) => b.kind !== 'leave')) unavailable++;
+    const leaveApproved = new Set(leave.filter((l) => l.end_date >= start && l.start_date <= addDays(start, days - 1)).map((l) => l.id)).size;
+    return {
+      empty: dates.filter((d) => !inRange.some((x) => localDate(x.start_at, tz) === d)).length,
+      unpublished: inRange.filter((x) => !x.published_at || x.has_unpublished_changes).length,
+      published: inRange.filter((x) => x.published_at && !x.has_unpublished_changes).length,
+      confirm: inRange.filter((x) => x.published_at && x.member_id && !x.confirmed_at && x.start_at > nowIso).length,
+      open: inRange.filter((x) => !x.member_id).length,
+      warnings: w.filter(Boolean).length,
+      leaveApproved, leavePending: pendingLeave, unavailable,
+    };
+  })();
+  const memberHours = (id: string) => inRange.filter((x) => x.member_id === id).reduce((t, x) => t + paidHours(x.start_at, x.end_at, x.break_minutes), 0);
+  const sideMembers = rosterMembers.filter((m) => !staffQ || m.display_name.toLowerCase().includes(staffQ.toLowerCase()));
+
+  const weekCard = (x: Shift) => {
+    const a = areaById(x.area_id);
+    const w = warningsFor(x);
+    const editable = canEditArea(x.area_id);
+    const locked = x.end_at < nowIso;
+    const cls = ['dshift', !x.published_at ? 'draft' : x.has_unpublished_changes ? 'changed' : '', !x.member_id ? 'open' : '', w.length ? 'warn' : '', locked ? 'locked' : ''].join(' ');
+    return (
+      <div key={x.id} className={cls} style={{ ['--c' as string]: a?.colour }} title={w.join('\n')}
+        draggable={editable && !locked} onDragStart={(e) => { e.dataTransfer.setData('text/plain', x.id); e.dataTransfer.effectAllowed = 'move'; }}
+        onClick={(e) => { e.stopPropagation(); if (editable) openEdit(x); }}>
+        <div className="tm">{fmtTime(x.start_at, tz).replace(':00', '')} – {x.until_required ? 'late' : fmtTime(x.end_at, tz).replace(':00', '')}</div>
+        <div className="who">{x.member_id ? memberName(x.member_id) : 'Open shift'}</div>
+        <div className="role">{locs.length > 1 && !locFilter ? `${app.locations.find((l) => l.id === x.location_id)?.name}: ` : ''}{a?.name}</div>
+        <div className="tags">
+          {!x.published_at && <span className="tag draft">Draft</span>}
+          {x.published_at && x.has_unpublished_changes && <span className="tag draft">Changed</span>}
+          {w.length > 0 && <span className="tag warn">{w.length} warning{w.length > 1 ? 's' : ''}</span>}
+          {!x.member_id && <span className="tag open">Open</span>}
+          {locked && <span className="tag lock">Locked</span>}
+        </div>
+      </div>
+    );
+  };
+
+  const weekView = (
+    <div className="dweek">
+      <aside className="dweek-side">
+        <label className="search-box sm"><ISearch /><input placeholder="Search" value={staffQ} onChange={(e) => setStaffQ(e.target.value)} /></label>
+        <div className="dweek-people">
+          <div className="dperson" draggable={editableAreas.length > 0} onDragStart={(e) => { e.dataTransfer.setData('text/member', 'open'); }}>
+            <span className="avatar sm open-av">+</span><div className="grow"><div>Open shifts</div><div className="sub">{weekStats.open} this {days === 7 ? 'week' : 'period'}</div></div>
+          </div>
+          {sideMembers.map((m) => (
+            <div key={m.id} className="dperson" draggable={editableAreas.length > 0} onDragStart={(e) => { e.dataTransfer.setData('text/member', m.id); }}
+              title="Drag onto a day to roster them">
+              <span className="avatar sm">{initials(m.display_name)}</span>
+              <div className="grow"><div className="nm">{m.display_name}</div><div className="sub">{fmtHours(memberHours(m.id))} h</div></div>
+            </div>
+          ))}
+        </div>
+      </aside>
+      <div className="dweek-grid" style={{ gridTemplateColumns: `repeat(${days}, minmax(${days === 1 ? 300 : 168}px, 1fr))`, opacity: loading ? 0.6 : 1 }}>
+        {dates.map((d) => <div key={`h${d}`} className={`dday-hd ${d === todayStr ? 'today' : ''}`}>{fmtDay(d, 'EEE d')}</div>)}
+        {dates.map((d) => {
+          const list = cellShifts(d, () => true);
+          const k = `day|${d}`;
+          const editable = editableAreas.length > 0;
+          return (
+            <div key={k} className={`dday ${dropKey === k ? 'drop' : ''} ${d === todayStr ? 'today' : ''}`}
+              onClick={() => editable && openNew(d, { area_id: firstAreaOfLoc(locFilter) })}
+              onDragOver={(e) => { if (editable) { e.preventDefault(); setDropKey(k); } }}
+              onDragLeave={() => setDropKey((x) => (x === k ? null : x))}
+              onDrop={(e) => {
+                e.preventDefault(); setDropKey(null);
+                const mem = e.dataTransfer.getData('text/member');
+                if (mem) { openNew(d, { member_id: mem === 'open' ? null : mem, area_id: firstAreaOfLoc(locFilter || (mem !== 'open' ? app.memberLocations[mem]?.[0] : undefined)) }); return; }
+                const id = e.dataTransfer.getData('text/plain'); if (id) onDrop(id, d, {});
+              }}>
+              {list.map(weekCard)}
+              {editable && <div className="add">+ Add shift</div>}
+            </div>
+          );
+        })}
+      </div>
+      <div className="dweek-foot">
+        <span><i className="lg lg-empty" />{weekStats.empty} empty</span>
+        <span><i className="lg unpub" />{weekStats.unpublished} unpublished</span>
+        <span><i className="lg pub" />{weekStats.published} published</span>
+        <span><i className="lg open" />{weekStats.open} open shift{weekStats.open === 1 ? '' : 's'}</span>
+        <span><i className="lg warn" />{weekStats.warnings} warning{weekStats.warnings === 1 ? '' : 's'}</span>
+        <span><i className="lg leave" />{weekStats.leaveApproved} leave approved</span>
+        <span><i className="lg pend" />{weekStats.leavePending} leave pending</span>
+        <span><i className="lg unav" />{weekStats.unavailable} unavailable</span>
+      </div>
+    </div>
+  );
+
   return (
     <>
       <div className="page-head">
@@ -320,33 +425,29 @@ function Roster() {
       </div>
 
       <div className="roster-toolbar">
-        <div className="seg">
-          <button onClick={() => setStart(addDays(start, -days))} aria-label="Previous">Prev</button>
-          <button onClick={() => setStart(days === 1 ? todayStr : startOfWeek(todayStr, biz.week_start))}>Today</button>
-          <button onClick={() => setStart(addDays(start, days))} aria-label="Next">Next</button>
-        </div>
-        <strong>{periodLabel}</strong>
-        <span className="grow" />
-        <select className="inline" value={locFilter} onChange={(e) => setLocFilter(e.target.value)} aria-label="Location">
-          {visibleLocations.length > 1 && <option value="">All locations</option>}
-          {visibleLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        <LocationPill locations={visibleLocations} value={locFilter} onChange={setLocFilter} allowAll={visibleLocations.length > 1} />
+        <DateNav label={periodLabel} onPrev={() => setStart(addDays(start, -days))} onNext={() => setStart(addDays(start, days))}
+          onToday={() => setStart(days === 1 ? todayStr : startOfWeek(todayStr, biz.week_start))} />
+        <select className="inline view-pill" value={`${groupBy}:${days}`} aria-label="View" onChange={(e) => {
+          const [g, n] = e.target.value.split(':'); const nd = Number(n) as 1 | 7 | 14;
+          setGroupBy(g as GroupBy); setDays(nd); setStart(nd === 1 ? (dates.includes(todayStr) ? todayStr : start) : startOfWeek(start, biz.week_start));
+        }}>
+          <option value="week:7">Week</option>
+          <option value="area:7">Week by area</option>
+          <option value="staff:7">Week by team member</option>
+          <option value="week:14">Fortnight</option>
+          <option value="area:1">Day by area</option>
+          <option value="staff:1">Day by team member</option>
         </select>
-        <div className="seg">
-          <button className={groupBy === 'area' ? 'on' : ''} onClick={() => setGroupBy('area')}>By area</button>
-          <button className={groupBy === 'staff' ? 'on' : ''} onClick={() => setGroupBy('staff')}>By staff</button>
-        </div>
-        <div className="seg">
-          <button className={days === 1 ? 'on' : ''} onClick={() => { setDays(1); setStart(dates.includes(todayStr) ? todayStr : start); }}>Day</button>
-          <button className={days === 7 ? 'on' : ''} onClick={() => { setDays(7); setStart(startOfWeek(start, biz.week_start)); }}>Week</button>
-          <button className={days === 14 ? 'on' : ''} onClick={() => { setDays(14); setStart(startOfWeek(start, biz.week_start)); }}>Fortnight</button>
-        </div>
+        <span className="grow" />
+        <button className="icon-btn" aria-label="Refresh" title="Refresh" onClick={load}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" /></svg></button>
       </div>
 
       {!visibleLocations.length ? (
         <div className="card empty">No locations yet. {app.isAdmin ? 'Add one in Settings.' : 'Ask an administrator to assign you a location.'}</div>
-      ) : (
+      ) : groupBy === 'week' ? weekView : (
         <div className="rgrid" style={{ gridTemplateColumns: cols, opacity: loading ? 0.6 : 1 }}>
-          <div className="corner">{groupBy === 'area' ? 'Area' : 'Staff'}</div>
+          <div className="corner">{groupBy === 'staff' ? 'Staff' : 'Area'}</div>
           {dates.map((d) => <div key={d} className={`hd ${d === todayStr ? 'today' : ''}`}>{fmtDay(d)}</div>)}
 
           {groupBy === 'area' && locs.map((l) => {

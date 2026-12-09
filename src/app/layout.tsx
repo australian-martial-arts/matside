@@ -11,6 +11,7 @@ export const metadata: Metadata = {
   manifest: `${bp}/manifest.webmanifest`,
   applicationName: 'Matside',
   appleWebApp: { capable: true, title: 'Matside', statusBarStyle: 'black-translucent' },
+  other: { 'apple-mobile-web-app-capable': 'yes' },
   icons: { icon: [{ url: `${bp}/favicon-32.png`, sizes: '32x32' }, { url: `${bp}/icon.svg`, type: 'image/svg+xml' }], apple: `${bp}/apple-touch-icon.png` },
 };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: [{ media: '(prefers-color-scheme: light)', color: '#F2F2F7' }, { media: '(prefers-color-scheme: dark)', color: '#16142B' }] };
