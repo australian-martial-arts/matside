@@ -29,6 +29,7 @@ export interface Location {
 export interface Area {
   id: string; business_id: string; location_id: string; name: string; colour: string;
   cost_centre: string | null; sort_order: number; archived: boolean;
+  sales_per_staff?: number | null; min_staff?: number;
 }
 export interface Member {
   id: string; business_id: string; user_id: string | null; display_name: string; role: Exclude<Role, 'super_admin'>;

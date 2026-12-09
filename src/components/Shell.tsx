@@ -40,6 +40,8 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
     { href: '/roster/', label: 'Roster', short: 'Roster', show: office, group: 'manage', mobile: 2 },
     { href: '/timesheets/', label: 'Timesheets', short: 'Hours', show: office, group: 'manage' },
     { href: '/requests/', label: 'Requests', short: 'Requests', show: app.isManager, group: 'manage', mobile: 3 },
+    { href: '/reports/', label: 'Reports', short: 'Reports', show: office, group: 'manage' },
+    { href: '/forecast/', label: 'Forecast', short: 'Forecast', show: app.isManager, group: 'manage' },
     { href: '/people/', label: 'People', short: 'People', show: app.isManager || app.role === 'advisor', group: 'manage' },
     { href: '/qualifications/', label: 'Qualifications', short: 'Quals', show: app.isManager, group: 'manage' },
     { href: '/pay-rules/', label: 'Pay rules', short: 'Pay', show: app.isAdmin, group: 'manage' },

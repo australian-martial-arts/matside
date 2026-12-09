@@ -27,6 +27,12 @@ function AccountInner() {
     if (error) app.toast(errMsg(error), 'error'); else { setPw(''); app.toast('Password saved'); }
   };
   const [pin, setPin] = useState('');
+  const [cal, setCal] = useState<string | null>(null);
+  const getCal = async (reset = false) => {
+    const { data, error } = await supabase.rpc('rs_calendar_token', { p_business: app.business!.id, p_reset: reset });
+    if (error) return app.toast(errMsg(error), 'error');
+    setCal(`${process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ptdrcxngaptcgswfbjhg.supabase.co'}/functions/v1/rs-ical?token=${data}`);
+  };
   const savePin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!app.me) return;
@@ -69,6 +75,22 @@ function AccountInner() {
           </form>
         )}
       </div>
+      {app.me && (
+        <div className="card stack" style={{ marginTop: 12 }}>
+          <h2 style={{ margin: 0 }}>Shifts in your calendar</h2>
+          <p className="muted" style={{ margin: 0 }}>Subscribe to your published shifts in Google Calendar, Apple Calendar or Outlook. It updates automatically. Keep the link private.</p>
+          {cal ? (
+            <>
+              <input readOnly value={cal} onFocus={(e) => e.target.select()} />
+              <div className="row">
+                <button onClick={() => { navigator.clipboard.writeText(cal); app.toast('Link copied'); }}>Copy link</button>
+                <a className="btn" href={cal.replace(/^https:/, 'webcal:')}>Open in calendar app</a>
+                <button className="ghost" onClick={() => { if (confirm('Make a new link? The old one stops working.')) getCal(true); }}>Reset link</button>
+              </div>
+            </>
+          ) : <div><button onClick={() => getCal()}>Get my calendar link</button></div>}
+        </div>
+      )}
       {app.me && <div className="card" style={{ marginTop: 12 }}><h2>My qualifications</h2><MemberQuals memberId={app.me.id} canVerify={false} /></div>}
       <p className="muted small" style={{ marginTop: 16 }}>
         Need another business? <Link href="/setup/">Set up a new business</Link>.

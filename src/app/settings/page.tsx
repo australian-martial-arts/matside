@@ -51,6 +51,15 @@ function Settings() {
     if (error) return app.toast(errMsg(error), 'error');
     setQt(null); loadQts();
   };
+  const [hooks, setHooks] = useState<{ id: string; url: string; events: string[]; secret: string; active: boolean }[]>([]);
+  const loadHooks = () => { if (app.isAdmin) supabase.from('rs_webhooks').select('*').eq('business_id', biz.id).then(({ data }) => setHooks((data || []) as typeof hooks)); };
+  useEffect(() => { loadHooks(); }, [biz.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const addHook = async () => {
+    const url = prompt('Webhook URL (must start with https://)');
+    if (!url) return;
+    const { error } = await supabase.from('rs_webhooks').insert({ business_id: biz.id, url: url.trim() });
+    if (error) app.toast(/check/i.test(error.message) ? 'The URL must start with https://' : errMsg(error), 'error'); else loadHooks();
+  };
   const num = (k: string, d: string) => String(settings[k] ?? d);
 
   useEffect(() => {
@@ -172,6 +181,27 @@ function Settings() {
               <span>hours of work (0 to turn off)</span>
             </div>
             <p className="muted small" style={{ margin: 0 }}>Timesheets that break the rule are flagged, and staff are asked about their break when they clock out.</p>
+          </div>
+        )}
+
+        {app.isAdmin && (
+          <div className="card stack">
+            <h2 style={{ margin: 0 }}>Notifications and integrations</h2>
+            <label className="check"><input type="checkbox" checked={settings.daily_summary !== 'false'} onChange={(e) => setSetting('daily_summary', e.target.checked ? 'true' : 'false')} />Send administrators an end-of-day summary at 9pm (hours, late arrivals, no-shows, things waiting)</label>
+            <div>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <strong>Webhooks</strong>
+                <button className="sm" onClick={addHook}>Add webhook</button>
+              </div>
+              <p className="muted small">Matside sends a signed JSON POST when shifts are published, timesheets approved or leave approved. Verify the X-Matside-Signature header (HMAC-SHA256 of the body with the secret).</p>
+              {hooks.map((h) => (
+                <div key={h.id} className="item small" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '6px 0' }}>
+                  <div className="grow" style={{ wordBreak: 'break-all' }}>{h.url}<div className="muted">Secret: <code>{h.secret}</code> · {h.events.join(', ')}</div></div>
+                  <button className="sm" onClick={async () => { await supabase.from('rs_webhooks').update({ active: !h.active }).eq('id', h.id); loadHooks(); }}>{h.active ? 'Pause' : 'Resume'}</button>
+                  <button className="sm ghost" onClick={async () => { if (confirm('Delete webhook?')) { await supabase.from('rs_webhooks').delete().eq('id', h.id); loadHooks(); } }}>Delete</button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

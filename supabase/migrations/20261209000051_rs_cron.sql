@@ -1,0 +1,4 @@
+-- Scheduled jobs (already created in the project; kept here for reference)
+-- select cron.schedule('rs-late-alerts', '*/5 * * * *', 'select public.rs_late_alerts()');
+-- select cron.schedule('rs-qual-alerts', '0 22 * * *', 'select public.rs_qual_alerts()');     -- 9am Sydney (AEDT)
+-- select cron.schedule('rs-daily-summary', '0 10 * * *', 'select public.rs_daily_summary()'); -- 9pm Sydney (AEDT)

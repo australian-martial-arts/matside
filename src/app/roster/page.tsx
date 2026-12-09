@@ -210,6 +210,16 @@ function Roster() {
     app.toast(`Published ${data} shift${data === 1 ? '' : 's'}. Staff have been notified.`);
     load();
   };
+  const autofill = async () => {
+    const open = inRange.filter((s) => !s.member_id && canEditArea(s.area_id));
+    if (!open.length) return app.toast('No open shifts to fill in this view');
+    if (!confirm(`Fill ${open.length} open shift${open.length === 1 ? '' : 's'} automatically? Matside picks eligible staff who are available, not on leave, qualified and under 38 hours, preferring people who asked for those times, then fewer hours, then lower cost.`)) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc('rs_autofill', { p_business: biz.id, p_from: fromIso, p_to: toIso, p_location: locFilter || null });
+    setBusy(false);
+    if (error) return app.toast(errMsg(error), 'error');
+    app.toast(`Filled ${data} of ${open.length}. Review, then publish.`); load();
+  };
   const copyPrevious = async () => {
     const prevFrom = zoned(addDays(start, -days), '00:00', tz);
     const { data, error } = await supabase.from('rs_shifts').select('*').eq('business_id', biz.id).gte('start_at', prevFrom).lt('start_at', fromIso);
@@ -292,6 +302,7 @@ function Roster() {
         <h1>Roster</h1>
         {app.isManager && (
           <div className="row">
+            {openCount > 0 && <button onClick={autofill} disabled={busy}>Auto-fill open shifts</button>}
             <button onClick={copyPrevious} disabled={busy}>Copy previous {days === 1 ? 'day' : days === 7 ? 'week' : 'fortnight'}</button>
             <button className="primary" onClick={publish} disabled={busy || !unpublished.length}>
               {unpublished.length ? `Publish ${unpublished.length} change${unpublished.length === 1 ? '' : 's'}` : 'All published'}

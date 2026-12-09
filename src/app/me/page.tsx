@@ -7,6 +7,8 @@ import { supabase, errMsg } from '@/lib/supabase';
 import { fmtDateTime, fmtDay, fmtHours, fmtTime, localDate, paidHours, today } from '@/lib/time';
 import type { Notification, Shift, Timesheet } from '@/lib/types';
 import { PayBreakdown } from '@/components/PayBreakdown';
+import { useOnboarding } from '@/components/Onboarding';
+import Link from 'next/link';
 import { fmtMoney } from '@/lib/time';
 
 export default function MePage() {
@@ -41,6 +43,8 @@ function Me() {
   const [unschedLoc, setUnschedLoc] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const [openPay, setOpenPay] = useState<string | null>(null);
+  const onboarding = useOnboarding();
+  const todo = onboarding ? onboarding.filter((s) => !s.optional && !s.done).length : 0;
 
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 15000); return () => clearInterval(t); }, []);
 
@@ -132,6 +136,7 @@ function Me() {
   return (
     <>
       <div className="page-head"><h1>Hi {me.display_name.split(' ')[0]}</h1></div>
+      {todo > 0 && <Link href="/onboarding/" className="alert info" style={{ display: 'block', marginBottom: 12, textDecoration: 'none' }}>You have {todo} getting-started step{todo === 1 ? '' : 's'} left. Tap to finish setting up.</Link>}
       <div className="grid2" style={{ alignItems: 'start' }}>
         <div className="stack">
           <div className="card clock">
