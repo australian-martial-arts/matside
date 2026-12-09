@@ -34,6 +34,8 @@ function Roster() {
   const [leave, setLeave] = useState<LeaveRequest[]>([]);
   const [avail, setAvail] = useState<Availability[]>([]);
   const [leaveNames, setLeaveNames] = useState<Record<string, string>>({});
+  const [qualTypes, setQualTypes] = useState<{ id: string; name: string; expires: boolean; required_area_ids: string[] }[]>([]);
+  const [memberQuals, setMemberQuals] = useState<{ member_id: string; type_id: string; expires_on: string | null }[]>([]);
 
   const dates = useMemo(() => range(start, days), [start, days]);
   const fromIso = zoned(start, '00:00', tz);
@@ -62,11 +64,15 @@ function Roster() {
     if (error) app.toast(errMsg(error), 'error');
     setShifts((data || []) as Shift[]);
     setLoading(false);
-    const [l, a, t] = await Promise.all([
+    const [l, a, t, qt, mq] = await Promise.all([
       supabase.from('rs_leave_requests').select('*').eq('business_id', biz.id).eq('status', 'approved').lte('start_date', addDays(start, days)).gte('end_date', addDays(start, -1)),
       supabase.from('rs_availability').select('*').eq('business_id', biz.id),
       supabase.from('rs_leave_types').select('id, name').eq('business_id', biz.id),
+      supabase.from('rs_qual_types').select('id, name, expires, required_area_ids').eq('business_id', biz.id).eq('archived', false),
+      supabase.from('rs_member_quals').select('member_id, type_id, expires_on').eq('business_id', biz.id),
     ]);
+    setQualTypes(qt.data || []);
+    setMemberQuals(mq.data || []);
     setLeave((l.data || []) as LeaveRequest[]);
     setAvail((a.data || []) as Availability[]);
     setLeaveNames(Object.fromEntries((t.data || []).map((x: { id: string; name: string }) => [x.id, x.name.toLowerCase()])));
@@ -100,11 +106,18 @@ function Roster() {
     !locFilter || (app.memberLocations[m.id] || []).includes(locFilter) || !(app.memberLocations[m.id] || []).length
     || inRange.some((s) => s.member_id === m.id)));
 
+  const missingQuals = (memberId: string | null, areaId: string, date: string) => memberId ? qualTypes
+    .filter((q) => q.required_area_ids.includes(areaId) && !memberQuals.some((m) => m.member_id === memberId && m.type_id === q.id && (!q.expires || !m.expires_on || m.expires_on >= date)))
+    .map((q) => q.name) : [];
   const blocks = (memberId: string | null, date: string) => (memberId ? blocksFor(memberId, date, tz, leave, avail, leaveNames) : []);
-  const warningsFor = (s: Shift) => shiftWarnings(s, shifts, {
-    member: app.members.find((m) => m.id === s.member_id), memberLocationIds: s.member_id ? app.memberLocations[s.member_id] : [],
-    weekStartIso, weekEndIso, locationId: s.location_id, blocks: blocks(s.member_id, localDate(s.start_at, tz)),
-  });
+  const warningsFor = (s: Shift) => {
+    const w = shiftWarnings(s, shifts, {
+      member: app.members.find((m) => m.id === s.member_id), memberLocationIds: s.member_id ? app.memberLocations[s.member_id] : [],
+      weekStartIso, weekEndIso, locationId: s.location_id, blocks: blocks(s.member_id, localDate(s.start_at, tz)),
+    });
+    const mq = missingQuals(s.member_id, s.area_id, localDate(s.start_at, tz));
+    return mq.length ? [...w, `Missing or expired: ${mq.join(', ')}`] : w;
+  };
 
   // ---------- editing ----------
   const openNew = (date: string, opts: { area_id?: string; member_id?: string | null }) => {
@@ -360,7 +373,7 @@ function Roster() {
           warnings={shiftWarnings({ id: editing.id, member_id: editing.member_id, area_id: editing.area_id, break_minutes: editing.break_minutes || 0, until_required: editing.until_required, ...toTimes(editing) }, shifts, {
             member: app.members.find((m) => m.id === editing.member_id), memberLocationIds: editing.member_id ? app.memberLocations[editing.member_id] : [],
             weekStartIso, weekEndIso, locationId: areaById(editing.area_id)?.location_id, blocks: blocks(editing.member_id, editing.date),
-          })}
+          }).concat(missingQuals(editing.member_id, editing.area_id, editing.date).length ? [`Missing or expired: ${missingQuals(editing.member_id, editing.area_id, editing.date).join(', ')}`] : [])}
           onOffer={offer}
           areas={editableAreas.length ? app.areas.filter((a) => !a.archived && canEditArea(a.id)) : []}
           cost={app.canSeePay && editing.member_id ? app.payOne(editing.member_id, { break_minutes: editing.break_minutes || 0, start: toTimes(editing).start_at, end: toTimes(editing).end_at })?.amount ?? null : null}

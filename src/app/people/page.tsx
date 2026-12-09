@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Shell } from '@/components/Shell';
 import { Empty, Field, Modal } from '@/components/ui';
+import { MemberQuals } from '@/components/Quals';
 import { useApp } from '@/lib/app';
 import { supabase, appUrl, errMsg } from '@/lib/supabase';
 import { fmtMoney } from '@/lib/time';
@@ -252,6 +253,7 @@ function People() {
                 <span className="muted small">Staff can also set their own PIN under Account.</span>
               </div>
             )}
+            {draft.id && <div><div className="small" style={{ fontWeight: 500, color: 'var(--ink-2)', marginBottom: 6 }}>Qualifications</div><MemberQuals memberId={draft.id} canVerify={!readOnly} /></div>}
             {draft.id && <LeaveBalances memberId={draft.id} employmentType={draft.employment_type} />}
             <div className="grid2">
               <Field label="Emergency contact"><input value={draft.emergency_name} onChange={(e) => setDraft({ ...draft, emergency_name: e.target.value })} /></Field>

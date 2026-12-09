@@ -40,6 +40,17 @@ function Settings() {
     const { error } = await supabase.from('rs_kiosk_devices').update(patch).eq('id', id);
     if (error) app.toast(errMsg(error), 'error'); else loadKiosks();
   };
+  const [qts, setQts] = useState<{ id: string; name: string; expires: boolean; required_area_ids: string[]; remind_days: number; archived: boolean }[]>([]);
+  const [qt, setQt] = useState<{ id?: string; name: string; expires: boolean; required_area_ids: string[]; remind_days: number; archived?: boolean } | null>(null);
+  const loadQts = () => supabase.from('rs_qual_types').select('*').eq('business_id', biz.id).order('name').then(({ data }) => setQts((data || []) as typeof qts));
+  useEffect(() => { loadQts(); }, [biz.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveQt = async () => {
+    if (!qt?.name.trim()) return app.toast('Name is required', 'error');
+    const row = { business_id: biz.id, name: qt.name.trim(), expires: qt.expires, required_area_ids: qt.required_area_ids, remind_days: qt.remind_days, archived: !!qt.archived };
+    const { error } = qt.id ? await supabase.from('rs_qual_types').update(row).eq('id', qt.id) : await supabase.from('rs_qual_types').insert(row);
+    if (error) return app.toast(errMsg(error), 'error');
+    setQt(null); loadQts();
+  };
   const num = (k: string, d: string) => String(settings[k] ?? d);
 
   useEffect(() => {
@@ -188,6 +199,30 @@ function Settings() {
         {app.isAdmin && (
           <div className="card">
             <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <h2 style={{ margin: 0 }}>Qualifications</h2>
+              <div className="row">
+                {!qts.length && <button onClick={async () => {
+                  const rows = ['Working with Children Check', 'First aid (HLTAID011)', 'CPR (HLTAID009)', 'Coaching accreditation'].map((n) => ({ business_id: biz.id, name: n, expires: true }));
+                  const { error } = await supabase.from('rs_qual_types').insert(rows); if (error) app.toast(errMsg(error), 'error'); else loadQts();
+                }}>Add common ones</button>}
+                <button onClick={() => setQt({ name: '', expires: true, required_area_ids: [], remind_days: 30 })}>Add qualification</button>
+              </div>
+            </div>
+            <p className="muted small">Mark a qualification as required for an area and staff without a current one are blocked from claiming those shifts and flagged on the roster.</p>
+            <div className="list">
+              {qts.map((q) => (
+                <div key={q.id} className="item" style={{ opacity: q.archived ? 0.5 : 1 }}>
+                  <div className="grow"><strong>{q.name}</strong><div className="muted small">{q.expires ? `Expires; reminder ${q.remind_days} days before` : 'No expiry'}{q.required_area_ids.length ? ` · required for ${q.required_area_ids.map((a) => app.areas.find((x) => x.id === a)?.name).filter(Boolean).join(', ')}` : ''}</div></div>
+                  <button className="sm" onClick={() => setQt(q)}>Edit</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {app.isAdmin && (
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
               <h2 style={{ margin: 0 }}>Leave types</h2>
               <button onClick={() => setLt({ paid: true, accrues_per_hour: 0, applies_to: ['full_time', 'part_time'] })}>Add leave type</button>
             </div>
@@ -254,6 +289,22 @@ function Settings() {
             </Field>
             <div style={{ alignSelf: 'end' }}><button type="button" onClick={hereNow} disabled={locating}>{locating ? 'Locating…' : 'Use my current location'}</button></div>
           </div>
+        </Modal>
+      )}
+
+      {qt && (
+        <Modal title={qt.id ? `Edit ${qt.name}` : 'Add qualification'} onClose={() => setQt(null)}
+          footer={<>{qt.id && <button style={{ marginRight: 'auto' }} onClick={() => setQt({ ...qt, archived: !qt.archived })}>{qt.archived ? 'Restore' : 'Archive'}</button>}<button onClick={() => setQt(null)}>Cancel</button><button className="primary" onClick={saveQt}>Save</button></>}>
+          <Field label="Name"><input value={qt.name} onChange={(e) => setQt({ ...qt, name: e.target.value })} /></Field>
+          <label className="check"><input type="checkbox" checked={qt.expires} onChange={(e) => setQt({ ...qt, expires: e.target.checked })} />Has an expiry date</label>
+          {qt.expires && <Field label="Remind this many days before expiry"><input type="number" min={1} value={qt.remind_days} onChange={(e) => setQt({ ...qt, remind_days: Number(e.target.value) })} /></Field>}
+          <div>
+            <div className="small" style={{ fontWeight: 500, color: 'var(--ink-2)', marginBottom: 6 }}>Required to work in</div>
+            <div className="row">{app.areas.filter((a) => !a.archived).map((a) => (
+              <label key={a.id} className="check small"><input type="checkbox" checked={qt.required_area_ids.includes(a.id)} onChange={() => setQt({ ...qt, required_area_ids: qt.required_area_ids.includes(a.id) ? qt.required_area_ids.filter((x) => x !== a.id) : [...qt.required_area_ids, a.id] })} />{a.name} <span className="muted">({app.locations.find((l) => l.id === a.location_id)?.name})</span></label>
+            ))}</div>
+          </div>
+          {qt.archived && <div className="alert info">Archived. Save to apply.</div>}
         </Modal>
       )}
 

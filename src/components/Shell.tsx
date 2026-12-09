@@ -41,12 +41,16 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
     { href: '/timesheets/', label: 'Timesheets', short: 'Hours', show: office, group: 'manage' },
     { href: '/requests/', label: 'Requests', short: 'Requests', show: app.isManager, group: 'manage', mobile: 3 },
     { href: '/people/', label: 'People', short: 'People', show: app.isManager || app.role === 'advisor', group: 'manage' },
+    { href: '/qualifications/', label: 'Qualifications', short: 'Quals', show: app.isManager, group: 'manage' },
     { href: '/pay-rules/', label: 'Pay rules', short: 'Pay', show: app.isAdmin, group: 'manage' },
     { href: '/settings/', label: 'Settings', short: 'Settings', show: app.isAdmin || app.role === 'location_manager', group: 'manage' },
     { href: '/me/', label: 'Home', short: 'Me', show: staffish, group: 'me', mobile: 5 },
     { href: '/shifts/', label: 'Shifts and swaps', short: 'Shifts', show: staffish, group: 'me', mobile: app.isManager ? undefined : 6 },
     { href: '/leave/', label: 'Leave and availability', short: 'Leave', show: staffish, group: 'me', mobile: app.isManager ? undefined : 7 },
     { href: '/feed/', label: 'Newsfeed', short: 'Feed', show: true, group: 'me', mobile: 4 },
+    { href: '/messages/', label: 'Messages', short: 'Chat', show: !!app.me, group: 'me', mobile: app.isManager ? undefined : 8 },
+    { href: '/tasks/', label: 'Tasks', short: 'Tasks', show: true, group: 'me' },
+    { href: '/documents/', label: 'Documents', short: 'Docs', show: true, group: 'me' },
   ];
   const nav = all.filter((n) => n.show);
 

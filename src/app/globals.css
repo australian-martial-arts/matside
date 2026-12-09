@@ -176,3 +176,9 @@ table.t tr.click:hover td { background: #fafbfc; }
 .list { display: flex; flex-direction: column; }
 .list .item { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
 .list .item:last-child { border-bottom: 0; }
+.show-mobile { display: none !important; }
+@media (max-width: 800px) {
+  .hide-mobile { display: none !important; }
+  .show-mobile { display: inline-flex !important; }
+  .msg-grid { grid-template-columns: 1fr !important; }
+}

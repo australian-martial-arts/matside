@@ -3,6 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Shell } from '@/components/Shell';
 import { Field } from '@/components/ui';
+import { MemberQuals } from '@/components/Quals';
 import { useApp } from '@/lib/app';
 import { supabase, errMsg } from '@/lib/supabase';
 
@@ -68,6 +69,7 @@ function AccountInner() {
           </form>
         )}
       </div>
+      {app.me && <div className="card" style={{ marginTop: 12 }}><h2>My qualifications</h2><MemberQuals memberId={app.me.id} canVerify={false} /></div>}
       <p className="muted small" style={{ marginTop: 16 }}>
         Need another business? <Link href="/setup/">Set up a new business</Link>.
       </p>
