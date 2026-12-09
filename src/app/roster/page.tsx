@@ -391,13 +391,13 @@ function Roster() {
         })}
       </div>
       <div className="dweek-foot">
-        <span><i className="lg lg-empty" />{weekStats.empty} empty</span>
-        <span><i className="lg unpub" />{weekStats.unpublished} unpublished</span>
-        <span><i className="lg pub" />{weekStats.published} published</span>
-        <span><i className="lg open" />{weekStats.open} open shift{weekStats.open === 1 ? '' : 's'}</span>
-        <span><i className="lg leave" />{weekStats.leaveApproved} leave approved</span>
-        <span><i className="lg pend" />{weekStats.leavePending} leave pending</span>
-        <span><i className="lg unav" />{weekStats.unavailable} unavailable</span>
+        <span><i className="lgd lg-empty" />{weekStats.empty} empty</span>
+        <span><i className="lgd unpub" />{weekStats.unpublished} unpublished</span>
+        <span><i className="lgd pub" />{weekStats.published} published</span>
+        <span><i className="lgd open" />{weekStats.open} open shift{weekStats.open === 1 ? '' : 's'}</span>
+        <span><i className="lgd leave" />{weekStats.leaveApproved} leave approved</span>
+        <span><i className="lgd pend" />{weekStats.leavePending} leave pending</span>
+        <span><i className="lgd unav" />{weekStats.unavailable} unavailable</span>
       </div>
     </div>
   );

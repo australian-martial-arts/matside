@@ -54,6 +54,7 @@ function Me() {
   const [unschedLoc, setUnschedLoc] = useState('');
   const [askBreak, setAskBreak] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [detail, setDetail] = useState<Shift | null>(null);
   const [sheetArea, setSheetArea] = useState<string | null>(null);
   const [comment, setComment] = useState('');
   const [picker, setPicker] = useState(false);
@@ -192,7 +193,7 @@ function Me() {
         <div className="now">{fmtTime(nowIso, tz).replace(/(am|pm)$/, ' $1')}</div>
         <div className="status">{status}</div>
         {!openTs && next && (
-          <div className="shift-pick">{area(next.area_id)?.name}, {fmtTime(next.start_at, tz)} – {next.until_required ? 'until required' : fmtTime(next.end_at, tz)} <IChevronDown width={16} height={16} /></div>
+          <button type="button" className="shift-pick" onClick={() => setDetail(next)}>{area(next.area_id)?.name}, {fmtTime(next.start_at, tz)} – {next.until_required ? 'until required' : fmtTime(next.end_at, tz)} <IChevronDown width={16} height={16} /></button>
         )}
         {askBreak ? (
           <div className="stack" style={{ marginTop: 16, gap: 8 }}>
@@ -314,6 +315,44 @@ function Me() {
           act((pos) => supabase.rpc('rs_start_shift', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_shift: null, p_area: id, p_comment: null }), 'Shift started');
         }} />}
 
+
+      {detail && (() => {
+        const d = detail;
+        const mins = Math.round((new Date(d.end_at).getTime() - new Date(d.start_at).getTime()) / 60000) - (d.break_minutes || 0);
+        const len = `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}`;
+        const soon = new Date(d.start_at).getTime() - now < 12 * 3600000;
+        return (
+          <div className="sheet-backdrop" onClick={() => setDetail(null)}>
+            <div className="sheet" role="dialog" aria-modal="true" aria-label="Shift details" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-head">
+                <button className="icon-btn" aria-label="Close" onClick={() => setDetail(null)}><IClose /></button>
+                <h2>Shift details</h2><span style={{ width: 38 }} />
+              </div>
+              <div className="sheet-body">
+                <div className="sheet-row"><IClock /><div><div style={{ fontWeight: 650 }}>{fmtDay(localDate(d.start_at, tz), 'EEEE d MMMM')}</div><div className="muted small">{fmtTime(d.start_at, tz)} – {d.until_required ? 'until required' : `${fmtTime(d.end_at, tz)} (${len})`}</div></div></div>
+                <div className="sheet-row"><IBuilding /><div>{locName(d.location_id)}</div></div>
+                <div className="sheet-row"><IPin /><div>{area(d.area_id)?.name}</div></div>
+                <div className="sheet-row"><ICoffee /><div>{d.break_minutes ? `${d.break_minutes} minute break` : 'No breaks scheduled'}</div></div>
+                {d.notes && <div className="sheet-row"><IInbox /><div>{d.notes}</div></div>}
+                {upcoming.filter((u) => u.id !== d.id).length > 0 && (
+                  <>
+                    <div className="place-sec" style={{ paddingLeft: 0 }}>Your next shifts</div>
+                    {upcoming.filter((u) => u.id !== d.id).slice(0, 4).map((u) => (
+                      <button key={u.id} className="sheet-row as-row" onClick={() => setDetail(u)}>
+                        <ICalendar /><div className="grow"><div>{fmtDay(localDate(u.start_at, tz), 'EEE d MMM')}, {fmtTime(u.start_at, tz)} – {u.until_required ? 'until required' : fmtTime(u.end_at, tz)}</div><div className="muted small">{area(u.area_id)?.name} · {locName(u.location_id)}</div></div><IChevron className="chev" />
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+              <div className="sheet-foot row" style={{ gap: 8 }}>
+                <Link href="/shifts/" className="btn" style={{ flex: 1, justifyContent: 'center' }}>Swap or give away</Link>
+                {soon && d.id === next?.id && !openTs && <button className="go" style={{ flex: 1 }} onClick={() => { setDetail(null); openSheet(); }}>Start shift</button>}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {more && (
         <Modal title="Start shift" onClose={() => setMore(false)} footer={<><button onClick={() => setMore(false)}>Cancel</button><button className="go" disabled={busy || !unschedLoc} onClick={() => clockIn(unschedLoc)}>Start unscheduled shift</button></>}>
           <p className="muted" style={{ margin: 0 }}>Not on the roster right now? You can still start a shift. Your manager will see it marked as unscheduled.</p>
