@@ -590,3 +590,31 @@ select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0
 @media (max-width: 860px) {
   .dweek-grid { overflow-x: auto; }
 }
+
+/* Business name at the top opens the location picker */
+.place-btn { display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 6px 8px; margin: 0 -8px; border-radius: 10px; min-height: 0; color: var(--ink); text-align: left; max-width: 100%; min-width: 0; font-weight: 650; }
+.place-btn:hover { background: var(--panel-2); }
+.place-btn .place-biz { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-btn .place-loc { color: var(--accent-strong); white-space: nowrap; font-weight: 650; }
+.place-btn .place-loc::before { content: '·'; color: var(--ink-3); margin: 0 6px 0 2px; }
+.place-btn .chev { width: 16px; height: 16px; flex: none; color: var(--ink-3); }
+.side .biz .place-btn { flex-wrap: wrap; row-gap: 0; font-size: 14px; margin: 0; width: 100%; }
+.side .biz .place-btn .place-biz { flex: 1 1 100%; }
+.side .biz .place-btn .place-loc::before { content: none; margin: 0; }
+.place-sec { font-weight: 700; color: var(--ink-3); font-size: 13px; padding: 14px 4px 4px; }
+.loc-item .loc-ic.biz { background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; }
+
+/* Phone top bar, Deputy style: big page title with business and location underneath */
+@media (max-width: 860px) {
+  .topbar { justify-content: space-between; align-items: flex-start; }
+  .topbar .biz-title { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+  .topbar .tb-title { font-size: 30px; line-height: 1.1; margin: 0; letter-spacing: -.01em; }
+  .topbar.with-title .place-btn { font-size: 14px; font-weight: 500; color: var(--ink-2); padding: 2px 8px; }
+  .topbar.with-title .place-btn .place-loc { color: var(--ink-2); font-weight: 500; }
+  .topbar .place-btn { max-width: calc(100vw - 90px); }
+  .topbar .place-btn .place-biz { max-width: 46vw; }
+  .topbar .avatar.as-btn { flex: none; margin-top: 4px; }
+  /* The page's own heading would repeat the title on the four main tabs */
+  .has-tab-title .page-head > h1 { display: none; }
+  .has-tab-title .page-head:empty { display: none; }
+}

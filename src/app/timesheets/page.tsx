@@ -26,7 +26,8 @@ function Timesheets() {
   const tz = biz.timezone;
   const len = periodDays(biz.pay_period);
   const [start, setStart] = useState(() => startOfWeek(today(tz), biz.week_start));
-  const [locFilter, setLocFilter] = useState('');
+  const locFilter = app.locationId;
+  const setLocFilter = app.setLocationId;
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [list, setList] = useState<Timesheet[]>([]);
   const [shifts, setShifts] = useState<Shift[]>([]);

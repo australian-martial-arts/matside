@@ -31,7 +31,8 @@ function Roster() {
   const setGroupBy = (g: GroupBy) => { setGroupByState(g); try { localStorage.setItem('matside-roster-view', g); } catch { /* ignore */ } };
   const [staffQ, setStaffQ] = useState('');
   const [pendingLeave, setPendingLeave] = useState(0);
-  const [locFilter, setLocFilter] = useState<string>('');
+  const locFilter = app.locationId;
+  const setLocFilter = app.setLocationId;
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -55,10 +56,6 @@ function Roster() {
   const canEditArea = (areaId: string) => app.managedAreaIds.includes(areaId);
   const editableAreas = app.areas.filter((a) => !a.archived && canEditArea(a.id) && (!locFilter || a.location_id === locFilter));
 
-  useEffect(() => {
-    if (!locFilter && visibleLocations.length === 1) setLocFilter(visibleLocations[0].id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleLocations.length]);
 
   const load = useCallback(async () => {
     setLoading(true);

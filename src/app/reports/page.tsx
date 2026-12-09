@@ -37,7 +37,8 @@ function Reports() {
   const [tab, setTab] = useState<Tab>('labour');
   const [from, setFrom] = useState(() => startOfWeek(today(tz), biz.week_start));
   const [days, setDays] = useState(7);
-  const [locFilter, setLocFilter] = useState('');
+  const locFilter = app.locationId;
+  const setLocFilter = app.setLocationId;
   const [ts, setTs] = useState<Timesheet[]>([]);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [sales, setSales] = useState<{ location_id: string; area_id: string | null; slot_start: string; value: number }[]>([]);

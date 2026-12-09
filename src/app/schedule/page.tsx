@@ -28,16 +28,14 @@ function Schedule() {
   const [mine, setMine] = useState(false);
   const myLocs = me && (app.memberLocations[me.id] || []).length ? app.memberLocations[me.id] : app.locations.map((l) => l.id);
   const locs = app.locations.filter((l) => !l.archived && (app.isManager || myLocs.includes(l.id)));
-  const [loc, setLoc] = useState(() => { try { return localStorage.getItem('matside-sched-loc') || ''; } catch { return ''; } });
+  const loc = app.locationId;
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<Shift | null>(null);
 
   // Phones get the day list, bigger screens the week columns
   useEffect(() => { if (window.matchMedia('(min-width: 861px)').matches) setMode('week'); }, []);
-  // Default to the person's own location
-  useEffect(() => { if (locs.length && !locs.some((l) => l.id === loc)) setLoc(locs[0].id); }, [locs, loc]);
-  const chooseLoc = (id: string) => { setLoc(id); try { localStorage.setItem('matside-sched-loc', id); } catch { /* ignore */ } };
+  const chooseLoc = app.setLocationId;
 
   const dates = range(week, 7);
   const load = useCallback(async () => {
@@ -80,7 +78,7 @@ function Schedule() {
   return (
     <div className="sched">
       <div className="sched-bar">
-        <LocationPill locations={locs} value={loc} onChange={chooseLoc} />
+        <LocationPill locations={locs} value={loc} onChange={chooseLoc} allowAll={locs.length > 1} />
         <DateNav label={label} onPrev={() => (mode === 'week' ? go(-1) : goDay(addDays(day, -1)))} onNext={() => (mode === 'week' ? go(1) : goDay(addDays(day, 1)))} onToday={() => { setWeek(startOfWeek(t, biz.week_start)); setDay(t); }} />
         <div className="seg">
           <button className={mode === 'day' ? 'on' : ''} onClick={() => setMode('day')}>Day</button>

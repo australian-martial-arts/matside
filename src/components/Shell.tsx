@@ -8,9 +8,10 @@ import { ROLE_LABEL } from '@/lib/types';
 import { Loading } from './ui';
 import { PushGate, UpdateBar } from './Pwa';
 import { AccountSheet } from './AccountSheet';
+import { PlacePicker } from './PlacePicker';
 import {
   IBadge, ICalendar, IChart, IChat, IClock, IDoc, IDollar, IHome, IInbox, IMegaphone, IPeople, IPlane, IRoster,
-  ISettings, IStar, ISwap, ITeam, IToday, ITrend, IShield,
+  ISettings, IStar, ISwap, ITeam, IToday, ITrend, IShield, IChevronDown,
 } from './Icons';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -26,6 +27,7 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
   const [unread, setUnread] = useState(0);
   const [pending, setPending] = useState(0);
   const [sheet, setSheet] = useState(false);
+  const [places, setPlaces] = useState(false);
 
   useEffect(() => {
     if (!app.ready) return;
@@ -101,17 +103,22 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
   const signOut = async () => { await supabase.auth.signOut(); router.replace('/login/'); };
   const name = app.me?.display_name || app.session.user.email || '';
 
-  const bizPicker = app.businesses.length > 1 && (
-    <select value={app.business.id} onChange={(e) => app.setBusinessId(e.target.value)} aria-label="Business">
-      {app.businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-    </select>
+  const curLoc = app.locations.find((l) => l.id === app.locationId);
+  const TITLES: Record<string, string> = { '/me': 'Home', '/team': 'Team', '/schedule': 'Schedule', '/my-timesheets': 'Timesheets' };
+  const tabTitle = TITLES[path.replace(/\/$/, '')] || '';
+  const bizPicker = (
+    <button className="place-btn" onClick={() => setPlaces(true)} aria-label="Choose business and location">
+      <span className="place-biz">{app.business.name}</span>
+      <span className="place-loc">{curLoc ? curLoc.name : 'All locations'}</span>
+      <IChevronDown className="chev" />
+    </button>
   );
 
   return (
     <div className="shell">
       <aside className="side">
         <div className="brand"><img src={`${basePath}/icon-192.png`} alt="" />Matside</div>
-        <div className="biz">{bizPicker || <div className="biz-name">{app.business.name}</div>}</div>
+        <div className="biz">{bizPicker}</div>
         {(['manage', 'me'] as const).map((g) => {
           const items = nav.filter((n) => n.group === g);
           if (!items.length) return null;
@@ -133,16 +140,20 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
           <div className="links"><button className="sm" onClick={() => setSheet(true)}>Account</button><button className="sm" onClick={signOut}>Sign out</button></div>
         </div>
       </aside>
-      <main className="main">
-        <div className="topbar">
+      <main className={`main ${tabTitle ? "has-tab-title" : ""}`}>
+        <div className={`topbar ${tabTitle ? 'with-title' : ''}`}>
+          <div className="biz-title">
+            {tabTitle && <h1 className="tb-title">{tabTitle}</h1>}
+            {bizPicker}
+          </div>
           <button className="avatar as-btn" aria-label="Account" onClick={() => setSheet(true)}>{initials(name)}</button>
-          <div className="biz-title">{bizPicker || app.business.name}</div>
         </div>
         <UpdateBar />
         {allowed ? children : <div className="card">You don&apos;t have access to this page.</div>}
       </main>
       <PushGate />
       {sheet && <AccountSheet onClose={() => setSheet(false)} />}
+      {places && <PlacePicker onClose={() => setPlaces(false)} />}
       <nav className="bottom-nav" aria-label="Main">
         {tabs.map((t) => (
           <Link key={t.label} href={t.href} className={tabActive(t.match) ? 'active' : ''}>

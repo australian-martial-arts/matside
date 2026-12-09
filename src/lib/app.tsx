@@ -15,6 +15,9 @@ interface AppState {
   businesses: Business[];
   business: Business | null;
   setBusinessId: (id: string) => void;
+  /** The location picked at the top of the app ('' means all locations). */
+  locationId: string;
+  setLocationId: (id: string) => void;
   me: Member | null;
   role: Role | null;
   isSuper: boolean;
@@ -57,6 +60,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isSuper, setIsSuper] = useState(false);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [businessId, setBusinessIdState] = useState<string | null>(null);
+  const [locationId, setLocationIdState] = useState('');
   const [locations, setLocations] = useState<Location[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -150,6 +154,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(LS_KEY, id);
     setBusinessIdState(id);
   };
+  // Remember the chosen location per business
+  useEffect(() => {
+    if (!businessId) return;
+    try { setLocationIdState(localStorage.getItem(`matside-loc-${businessId}`) || ''); } catch { setLocationIdState(''); }
+  }, [businessId]);
+  useEffect(() => {
+    if (locationId && locations.length && !locations.some((l) => l.id === locationId && !l.archived)) setLocationIdState('');
+  }, [locationId, locations]);
+  const setLocationId = useCallback((id: string) => {
+    setLocationIdState(id);
+    try { if (businessId) localStorage.setItem(`matside-loc-${businessId}`, id); } catch { /* ignore */ }
+  }, [businessId]);
 
   const value = useMemo<AppState>(() => {
     const business = businesses.find((b) => b.id === businessId) || null;
@@ -190,12 +206,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     return {
       payInfo, templates, holidays, payBlocks, payOne,
-      ready, session, businesses, business, setBusinessId, me, role, isSuper, isAdmin, isManager, canSeePay,
+      ready, session, businesses, business, setBusinessId, locationId, setLocationId, me, role, isSuper, isAdmin, isManager, canSeePay,
       locations, areas, members, privates, pay, memberLocations, memberAreas, managedLocationIds, managedAreaIds,
       reload: async () => { await loadBusinesses(); await loadBusinessData(); },
       toast,
     };
-  }, [ready, session, businesses, businessId, members, userId, isSuper, locations, areas, privates, pay, payInfo, templates, holidays, memberLocations, memberAreas, loadBusinesses, loadBusinessData, toast]);
+  }, [ready, session, businesses, businessId, locationId, setLocationId, members, userId, isSuper, locations, areas, privates, pay, payInfo, templates, holidays, memberLocations, memberAreas, loadBusinesses, loadBusinessData, toast]);
 
   return (
     <Ctx.Provider value={value}>

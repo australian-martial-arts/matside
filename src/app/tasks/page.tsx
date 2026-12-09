@@ -24,7 +24,8 @@ function Tasks() {
   const [items, setItems] = useState<Item[]>([]);
   const [done, setDone] = useState<Done[]>([]);
   const [edit, setEdit] = useState<(Partial<List> & { itemsText: string }) | null>(null);
-  const [locFilter, setLocFilter] = useState('');
+  const locFilter = app.locationId;
+  const setLocFilter = app.setLocationId;
 
   const load = useCallback(async () => {
     const { data: l } = await supabase.from('rs_task_lists').select('*').eq('business_id', biz.id).eq('archived', false).order('sort_order');
