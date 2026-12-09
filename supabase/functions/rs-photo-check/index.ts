@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
             { type: 'text', text: `Image 1 is the ${biz?.name || 'business'} logo. Image 2 is a staff member's clock-in photo.` },
             { type: 'image', source: { type: 'base64', ...split(logo)! } },
             { type: 'image', source: { type: 'base64', ...split(photo)! } },
-            { type: 'text', text: 'Is the logo from image 1 clearly visible somewhere in image 2 (for example on a wall, sign, banner or uniform)? Reply with only JSON: {"visible": true or false, "reason": "short reason"}' },
+            { type: 'text', text: 'Is the logo from image 1 clearly visible as a real physical object in image 2 (for example on a wall, sign, banner or uniform)? Answer false if the logo is only shown on a phone, tablet, laptop or monitor screen, or on a printed photo held up to the camera. Reply with only JSON: {"visible": true or false, "reason": "short reason"}' },
           ] }],
         }),
       });
@@ -57,7 +57,10 @@ Deno.serve(async (req) => {
         const m = text.match(/\{[\s\S]*\}/);
         let visible = false;
         try { const j = JSON.parse(m ? m[0] : '{}'); visible = j.visible === true; reason = j.reason || null; } catch { reason = 'Could not read the check'; }
-        if (!visible) return json({ ok: false, reason: 'The AMA logo isn\'t in the photo. Stand so the logo is behind you and try again.' });
+        if (!visible) {
+          await admin.from('rs_photo_checks').insert({ member_id: me.id, photo_sha: await sha256(photo), result: 'fail', reason });
+          return json({ ok: false, reason: 'The AMA logo isn\'t in the photo. Stand so the logo on the wall is behind you and try again.' });
+        }
         result = 'pass';
       } else {
         reason = `Logo check unavailable (${r.status}, using ${keyName})`; // fall through as unchecked so staff aren't locked out

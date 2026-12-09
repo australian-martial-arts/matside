@@ -1,0 +1,2 @@
+-- rs_save_photo (applied live): a server check with result 'fail' (logo not seen) refuses the photo.
+-- Patched in place: "if c.id is not null and c.result = 'fail' then raise exception 'Take the photo again with the AMA logo in it'; elsif c.id is not null then ..."
