@@ -659,3 +659,5 @@ select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0
 @keyframes flash { from { opacity: .9; } to { opacity: 0; } }
 .camera-msg { color: rgba(255, 255, 255, .8); font-size: 17px; margin: 0; text-align: center; max-width: 320px; }
 @media (prefers-reduced-motion: reduce) { .camera-count, .camera-flash { animation: none; } }
+.camera-logo { display: flex; align-items: center; gap: 12px; background: rgba(255, 255, 255, .1); border-radius: 14px; padding: 10px 14px; font-weight: 650; font-size: 16px; }
+.camera-logo img { width: 44px; height: 44px; object-fit: contain; background: #fff; border-radius: 8px; padding: 3px; }

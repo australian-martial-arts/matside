@@ -326,9 +326,9 @@ function Timesheets() {
 }
 
 function KioskPhotos({ timesheetId }: { timesheetId: string }) {
-  const [photos, setPhotos] = useState<{ kind: string; image: string; created_at: string }[]>([]);
+  const [photos, setPhotos] = useState<{ kind: string; image: string; created_at: string; logo_check?: string | null }[]>([]);
   useEffect(() => {
-    supabase.from('rs_kiosk_photos').select('kind, image, created_at').eq('timesheet_id', timesheetId).then(({ data }) => setPhotos(data || []));
+    supabase.from('rs_kiosk_photos').select('kind, image, created_at, logo_check').eq('timesheet_id', timesheetId).then(({ data }) => setPhotos(data || []));
   }, [timesheetId]);
   if (!photos.length) return null;
   return (
@@ -337,7 +337,7 @@ function KioskPhotos({ timesheetId }: { timesheetId: string }) {
         <figure key={p.kind} style={{ margin: 0 }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={p.image} alt={`Clock-${p.kind} photo`} style={{ width: 120, borderRadius: 6, border: '1px solid var(--line)' }} />
-          <figcaption className="muted small">Clock {p.kind}</figcaption>
+          <figcaption className="muted small">Clock {p.kind}{p.logo_check === 'review' ? <span className="badge warn" style={{ marginLeft: 6 }}>Check logo</span> : p.logo_check === 'pass' ? <span className="badge ok" style={{ marginLeft: 6 }}>Logo seen</span> : null}</figcaption>
         </figure>
       ))}
     </div>

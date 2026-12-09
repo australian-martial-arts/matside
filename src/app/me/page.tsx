@@ -56,12 +56,12 @@ function Me() {
   const [askBreak, setAskBreak] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [detail, setDetail] = useState<Shift | null>(null);
-  const [cam, setCam] = useState<{ title: string; resolve: (p: string | null) => void } | null>(null);
+  const [cam, setCam] = useState<{ title: string; logo: boolean; resolve: (p: string | null) => void } | null>(null);
   /** Opens the camera (3, 2, 1) when the location needs a photo. Returns undefined when no photo is needed, null if cancelled. */
   const photoFor = (locId: string | null | undefined, kind: 'in' | 'out') => {
     const l = app.locations.find((x) => x.id === locId);
     if (!l || !(kind === 'in' ? l.photo_clock_in : l.photo_clock_out)) return Promise.resolve(undefined);
-    return new Promise<string | null>((resolve) => setCam({ title: kind === 'in' ? 'Photo to start your shift' : 'Photo to end your shift', resolve }));
+    return new Promise<string | null>((resolve) => setCam({ title: kind === 'in' ? 'Photo to start your shift' : 'Photo to end your shift', logo: !!l.photo_logo, resolve }));
   };
   const locAllows = (locId: string | null | undefined, kind: 'in' | 'out') => {
     const l = app.locations.find((x) => x.id === locId);
@@ -342,7 +342,7 @@ function Me() {
         }} />}
 
 
-      {cam && <CameraCapture title={cam.title} onDone={(p) => { const r = cam.resolve; setCam(null); r(p); }} />}
+      {cam && <CameraCapture title={cam.title} needLogo={cam.logo} logo={(biz.settings as Record<string, unknown>)?.photo_logo_ref as string | undefined} onDone={(p) => { const r = cam.resolve; setCam(null); r(p); }} />}
       {detail && (() => {
         const d = detail;
         const mins = Math.round((new Date(d.end_at).getTime() - new Date(d.start_at).getTime()) / 60000) - (d.break_minutes || 0);

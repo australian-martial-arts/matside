@@ -107,7 +107,7 @@ function Settings() {
       business_id: biz.id, name: loc.name.trim(), address: loc.address || null,
       lat: loc.lat ?? null, lng: loc.lng ?? null, geofence_m: loc.geofence_m || null,
       phone_clock_in: loc.phone_clock_in !== false, phone_clock_out: loc.phone_clock_out !== false,
-      photo_clock_in: !!loc.photo_clock_in, photo_clock_out: !!loc.photo_clock_out,
+      photo_clock_in: !!loc.photo_clock_in, photo_clock_out: !!loc.photo_clock_out, photo_logo: !!loc.photo_logo,
     };
     if ((row.geofence_m && (row.lat == null || row.lng == null))) return app.toast('Set the coordinates to use a geofence', 'error');
     const { error } = loc.id ? await supabase.from('rs_locations').update(row).eq('id', loc.id) : await supabase.from('rs_locations').insert(row);
@@ -218,6 +218,21 @@ function Settings() {
         {app.isAdmin && (
           <div className="card stack">
             <h2 style={{ margin: 0 }}>Attendance</h2>
+            <div className="row" style={{ gap: 12 }}>
+              {typeof settings.photo_logo_ref === 'string' && <img src={settings.photo_logo_ref} alt="Logo" style={{ width: 56, height: 56, objectFit: 'contain', borderRadius: 10, background: '#fff', padding: 4 }} />}
+              <div className="grow"><strong>Logo for clock-in photos</strong><div className="muted small">Shown on the camera so staff know what to include</div></div>
+              <label className="btn sm" style={{ cursor: 'pointer' }}>
+                {settings.photo_logo_ref ? 'Change' : 'Upload'}
+                <input type="file" accept="image/*" hidden onChange={async (e) => {
+                  const f = e.target.files?.[0]; if (!f) return;
+                  const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
+                  const sc = Math.min(1, 320 / Math.max(img.width, img.height));
+                  const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+                  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+                  setSetting('photo_logo_ref', c.toDataURL('image/png'));
+                }} />
+              </label>
+            </div>
             <label className="check"><input type="checkbox" checked={settings.auto_approve_timesheets === 'true'} onChange={(e) => setSetting('auto_approve_timesheets', e.target.checked ? 'true' : 'false')} />
               Auto-approve timesheets that match the roster within
               <input className="inline" type="number" min={0} max={60} style={{ width: 64 }} defaultValue={num('auto_approve_tolerance', '10')} onBlur={(e) => setSetting('auto_approve_tolerance', e.target.value)} /> minutes</label>
@@ -356,7 +371,7 @@ function Settings() {
                 <div>
                   <strong>{l.name}</strong> {l.archived && <span className="badge">Archived</span>}
                   <div className="muted small">
-                    {l.address || 'No address'} · {l.geofence_m ? `Within ${l.geofence_m} m` : 'No GPS limit'}{l.phone_clock_in === false ? ' · Tablet start only' : ''}{l.phone_clock_out === false ? ' · Tablet end only' : ''}{l.photo_clock_in || l.photo_clock_out ? ' · Photo' : ''}
+                    {l.address || 'No address'} · {l.geofence_m ? `Within ${l.geofence_m} m` : 'No GPS limit'}{l.phone_clock_in === false ? ' · Tablet start only' : ''}{l.phone_clock_out === false ? ' · Tablet end only' : ''}{l.photo_clock_in || l.photo_clock_out ? (l.photo_logo ? ' · Photo with logo' : ' · Photo') : ''}
                   </div>
                 </div>
                 <div className="row">
@@ -403,6 +418,7 @@ function Settings() {
               ['phone_clock_out', 'Staff can end shifts from their phone', true],
               ['photo_clock_in', 'Photo needed to start a shift', false],
               ['photo_clock_out', 'Photo needed to end a shift', false],
+              ...((loc.photo_clock_in || loc.photo_clock_out) ? [['photo_logo', 'AMA logo must be in the photo', false] as const] : []),
             ] as const).map(([k, label, def]) => (
               <label key={k} className="toggle-row">
                 <span className="grow">{label}</span>

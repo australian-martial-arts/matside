@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 /** Front camera, counts down 3, 2, 1 and takes a photo. Returns a small JPEG data URL, or null if cancelled. */
-export function CameraCapture({ title, onDone }: { title: string; onDone: (photo: string | null) => void }) {
+export function CameraCapture({ title, onDone, logo, needLogo }: { title: string; onDone: (photo: string | null) => void; logo?: string | null; needLogo?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const [count, setCount] = useState<number | null>(null);
@@ -20,7 +20,7 @@ export function CameraCapture({ title, onDone }: { title: string; onDone: (photo
         if (cancelled) { s.getTracks().forEach((t) => t.stop()); return; }
         stream.current = s;
         if (video.current) { video.current.srcObject = s; await video.current.play().catch(() => {}); }
-        setCount(3);
+        setCount(needLogo ? 5 : 3);
       } catch {
         setError('Allow camera access for Matside in your phone settings, then try again.');
       }
@@ -58,10 +58,13 @@ export function CameraCapture({ title, onDone }: { title: string; onDone: (photo
       </div>
       <div className="camera-frame">
         {shot ? <img src={shot} alt="Your photo" /> : <video ref={video} playsInline muted />}
-        {count !== null && count > 0 && !shot && <div className="camera-count" key={count}>{count}</div>}
+        {count !== null && count > 0 && count <= 3 && !shot && <div className="camera-count" key={count}>{count}</div>}
         {shot && <div className="camera-flash" />}
       </div>
-      <p className="camera-msg">{error || (shot ? 'Got it' : count === null ? 'Starting camera…' : 'Look at the camera')}</p>
+      {needLogo && !shot && !error && (
+        <div className="camera-logo">{logo && <img src={logo} alt="" />}<span>Get the AMA logo in the photo</span></div>
+      )}
+      <p className="camera-msg">{error || (shot ? 'Got it' : count === null ? 'Starting camera…' : count > 3 ? 'Get ready' : 'Look at the camera')}</p>
       {error && <button className="big" onClick={() => onDone(null)}>Close</button>}
     </div>
   );

@@ -11,7 +11,7 @@ import { AccountSheet } from './AccountSheet';
 import { PlacePicker } from './PlacePicker';
 import {
   IBadge, ICalendar, IChart, IChat, IClock, IDoc, IDollar, IHome, IInbox, IMegaphone, IPeople, IPlane, IRoster,
-  ISettings, IStar, ISwap, ITeam, IToday, ITrend, IShield, IChevronDown,
+  ISettings, IStar, ISwap, ITeam, IToday, IShield, IChevronDown,
 } from './Icons';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -71,7 +71,6 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
     { href: '/timesheets/', label: 'Timesheets', icon: IClock, show: office, group: 'manage' },
     { href: '/requests/', label: 'Requests', icon: IInbox, show: app.isManager, group: 'manage', count: pending },
     { href: '/reports/', label: 'Reports', icon: IChart, show: office, group: 'manage' },
-    { href: '/forecast/', label: 'Forecast', icon: ITrend, show: app.isManager, group: 'manage' },
     { href: '/people/', label: 'People', icon: IPeople, show: app.isManager || app.role === 'advisor', group: 'manage' },
     { href: '/qualifications/', label: 'Qualifications', icon: IBadge, show: app.isManager, group: 'manage' },
     { href: '/pay-rules/', label: 'Pay rules', icon: IDollar, show: app.isAdmin, group: 'manage' },
