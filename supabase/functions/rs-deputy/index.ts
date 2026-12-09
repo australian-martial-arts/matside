@@ -91,27 +91,32 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   await flushMap();
   const locOf = (companyId: number) => map.get(`company:${companyId}`);
 
-  // Areas
+  // Areas. Matside's own areas win: existing areas are never renamed or archived by the import,
+  // and Deputy areas Matside doesn't have go into that location's Floor area.
   const units = await all(env, 'OperationalUnit');
   const existingAreas = await must(db.from('rs_areas').select('id, name, location_id').eq('business_id', biz), 'areas') as Row[];
-  const areaRows: Row[] = [];
+  const live = new Set(existingAreas.map((x) => x.id));
+  const newAreas: Row[] = [];
   for (const u of units) {
     const loc = locOf(u.Company); if (!loc) continue;
-    // An area deleted in Matside stays deleted
-    const was = map.get(`unit:${u.Id}`); if (was && !existingAreas.some((x) => x.id === was)) continue;
-    if (!map.has(`unit:${u.Id}`)) { const m = existingAreas.find((x) => x.location_id === loc && x.name.toLowerCase() === String(u.OperationalUnitName).toLowerCase()); if (m) map.set(`unit:${u.Id}`, m.id); }
-    areaRows.push({ id: idFor('unit', u.Id), business_id: biz, location_id: loc, name: u.OperationalUnitName, colour: u.Colour || '#7B61FF', cost_centre: u.PayrollExportName || null, sort_order: u.RosterSortOrder || 0, archived: !u.Active || u.ShowOnRoster === false });
+    const was = map.get(`unit:${u.Id}`);
+    if (was && live.has(was)) { idFor('unit', u.Id); continue; }
+    if (was && !live.has(was)) continue; // deleted in Matside
+    const here = existingAreas.filter((x) => x.location_id === loc);
+    const m = here.find((x) => x.name.toLowerCase() === String(u.OperationalUnitName).toLowerCase()) || here.find((x) => x.name === 'Floor');
+    if (m) { map.set(`unit:${u.Id}`, m.id); idFor('unit', u.Id); continue; }
+    const id = idFor('unit', u.Id);
+    newAreas.push({ id, business_id: biz, location_id: loc, name: u.OperationalUnitName, colour: u.Colour || '#7B61FF', cost_centre: u.PayrollExportName || null, sort_order: u.RosterSortOrder || 0, archived: !u.Active || u.ShowOnRoster === false });
+    existingAreas.push({ id, name: u.OperationalUnitName, location_id: loc }); live.add(id);
   }
-  await must(db.from('rs_areas').upsert(areaRows, { onConflict: 'id', defaultToNull: false }), 'save areas');
-  // Areas set up by hand before the import that Deputy doesn't have
-  const keep = new Set(areaRows.map((r) => r.id));
-  const extra = existingAreas.filter((a) => !keep.has(a.id)).map((a) => a.id);
-  if (extra.length) await must(db.from('rs_areas').update({ archived: true }).in('id', extra), 'archive old areas');
-  log.areas = areaRows.length; log.areas_archived = extra.length;
+  if (newAreas.length) await must(db.from('rs_areas').insert(newAreas), 'add areas');
+  log.areas_added = newAreas.length;
   await flushMap();
-  const liveAreas = new Set(areaRows.map((r) => r.id));
-  const areaOf = (unitId: number) => { const id = map.get(`unit:${unitId}`); return id && liveAreas.has(id) ? id : undefined; };
-  const areaLoc = new Map(areaRows.map((r) => [r.id, r.location_id]));
+  const areaOf = (unitId: number) => { const id = map.get(`unit:${unitId}`); return id && live.has(id) ? id : undefined; };
+  const areaLoc = new Map(existingAreas.map((r) => [r.id, r.location_id]));
+  // Classes noted "Little Dragons" go to that location's Little Dragons area
+  const dragons = new Map(existingAreas.filter((x) => x.name.toLowerCase() === 'little dragons').map((x) => [x.location_id, x.id]));
+  const areaFor = (unitId: number, note?: string | null) => { const id = areaOf(unitId); if (!id) return undefined; return (note && /little dragon/i.test(note) && dragons.get(areaLoc.get(id))) || id; };
 
   // Staff
   const [emps, contacts, roles, agreements] = await Promise.all([all(env, 'Employee'), all(env, 'Contact'), all(env, 'EmployeeRole'), all(env, 'EmployeeAgreement')]);
@@ -174,13 +179,14 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   const rosters = await all(env, 'Roster', { s1: { field: 'StartTime', type: 'ge', data: since } }, 20000);
   const shiftRows: Row[] = [];
   for (const r of rosters) {
-    const area = areaOf(r.OperationalUnit); if (!area || !(r.EndTime > r.StartTime)) continue;
+    const area = areaFor(r.OperationalUnit, r.Comment); if (!area || !(r.EndTime > r.StartTime)) continue;
     shiftRows.push({ id: idFor('roster', r.Id), business_id: biz, location_id: areaLoc.get(area), area_id: area, member_id: memOf(r.Employee) || null, // Deputy can flag a shift "Open" while someone is still on it
       start_at: unix(r.StartTime), end_at: unix(r.EndTime), break_minutes: breakMins(r.Mealbreak), notes: r.Comment || null,
       published_at: r.Published ? (r.Modified || r.Created) : null, has_unpublished_changes: !r.Published,
-      confirmed_at: r.ConfirmStatus === 2 && r.ConfirmTime ? unix(r.ConfirmTime) : null, late_alerted_at: new Date().toISOString() });
+      confirmed_at: r.Published && memOf(r.Employee) ? (r.Modified || r.Created) : null, late_alerted_at: new Date().toISOString() });
   }
   await chunked(shiftRows, async (c) => { await must(db.from('rs_shifts').upsert(c, { onConflict: 'id' }), 'save shifts'); });
+  const shiftArea = new Map(shiftRows.map((r) => [r.id, r.area_id]));
   await flushMap();
   log.shifts = shiftRows.length;
 
@@ -191,7 +197,7 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   const worked = new Map<string, Set<string>>();
   for (const t of sheets) {
     if (t.Discarded || t.IsLeave) continue;
-    const mem = memOf(t.Employee); const area = areaOf(t.OperationalUnit); if (!mem || !area) continue;
+    const mem = memOf(t.Employee); const area = (t.Roster && shiftArea.get(map.get(`roster:${t.Roster}`) || '')) || areaOf(t.OperationalUnit); if (!mem || !area) continue;
     const open = !!t.IsInProgress;
     if (!open && !(t.EndTime > t.StartTime)) continue;
     const id = idFor('timesheet', t.Id);
@@ -240,14 +246,19 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   await flushMap();
   log.leave_types_added = typeRows.length; log.leave_requests = leaveRows.length;
 
-  // Training records become qualifications
-  const [mods, recs] = await Promise.all([all(env, 'TrainingModule'), all(env, 'TrainingRecord')]);
-  const qt = mods.map((m) => ({ id: idFor('module', m.Id), business_id: biz, name: m.Title, expires: (m.RenewalPeriodMonths || 0) > 0 }));
-  if (qt.length) await must(db.from('rs_qual_types').upsert(qt, { onConflict: 'id' }), 'qualification types');
-  const qr = recs.filter((r) => memOf(r.Employee) && map.get(`module:${r.Module}`) && r.Active !== false).map((r) => ({ id: idFor('training', r.Id), business_id: biz, member_id: memOf(r.Employee), type_id: map.get(`module:${r.Module}`), issued_on: dateOnly(r.TrainingDate), expires_on: dateOnly(r.ExpiryDate), number: r.Comment || null }));
-  if (qr.length) await must(db.from('rs_member_quals').upsert(qr, { onConflict: 'id' }), 'qualifications');
-  await flushMap();
-  log.qualification_types = qt.length; log.qualifications = qr.length;
+  // Training records become qualifications (skipped when switched off, or for qualifications deleted in Matside)
+  if (opts.training !== false) {
+    const [mods, recs] = await Promise.all([all(env, 'TrainingModule'), all(env, 'TrainingRecord')]);
+    const liveQ = new Set(((await must(db.from('rs_qual_types').select('id').eq('business_id', biz), 'qual types')) as Row[]).map((r) => r.id));
+    const keepMod = (id: number) => { const was = map.get(`module:${id}`); return !was || liveQ.has(was); };
+    const qt = mods.filter((m) => keepMod(m.Id)).map((m) => ({ id: idFor('module', m.Id), business_id: biz, name: m.Title, expires: (m.RenewalPeriodMonths || 0) > 0 }));
+    if (qt.length) await must(db.from('rs_qual_types').upsert(qt, { onConflict: 'id' }), 'qualification types');
+    const okType = new Set(qt.map((q) => q.id));
+    const qr = recs.filter((r) => memOf(r.Employee) && okType.has(map.get(`module:${r.Module}`) || '') && r.Active !== false).map((r) => ({ id: idFor('training', r.Id), business_id: biz, member_id: memOf(r.Employee), type_id: map.get(`module:${r.Module}`), issued_on: dateOnly(r.TrainingDate), expires_on: dateOnly(r.ExpiryDate), number: r.Comment || null }));
+    if (qr.length) await must(db.from('rs_member_quals').upsert(qr, { onConflict: 'id' }), 'qualifications');
+    await flushMap();
+    log.qualification_types = qt.length; log.qualifications = qr.length;
+  }
 
   // Availability: repeating entries become weekly rules, one-off entries in the next 8 weeks become dated ones
   const av = await all(env, 'EmployeeAvailability', {}, 20000);
