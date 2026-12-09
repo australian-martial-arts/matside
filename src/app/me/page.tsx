@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { Shell } from '@/components/Shell';
 import { Field, Modal } from '@/components/ui';
 import { InstallCard } from '@/components/Pwa';
-import { Lights, Snow, FestiveToggles } from '@/components/Festive';
+import { Lights, Snow } from '@/components/Festive';
 import { useFestive } from '@/lib/festive';
-import { IClock, IBuilding, IPin, ICoffee, IClose, ISearch, ITree } from '@/components/Icons';
+import { IClock, IBuilding, IPin, ICoffee, IClose, ISearch } from '@/components/Icons';
 import { useOnboarding } from '@/components/Onboarding';
 import { IChevron, IChevronDown, ICalendar, IUmbrella, IStar, IInbox, IDoc } from '@/components/Icons';
 import { useApp } from '@/lib/app';
@@ -57,7 +57,6 @@ function Me() {
   const [sheetArea, setSheetArea] = useState<string | null>(null);
   const [comment, setComment] = useState('');
   const [picker, setPicker] = useState(false);
-  const [festiveOpen, setFestiveOpen] = useState(false);
   const festive = useFestive();
   const [now, setNow] = useState(() => Date.now());
   const onboarding = useOnboarding();
@@ -217,14 +216,6 @@ function Me() {
       </div>
 
       <InstallCard compact />
-      {festive.season && !festive.hideCard && (
-        <div className="card festive-card">
-          <ITree width={30} height={30} style={{ color: 'var(--go)' }} />
-          <div className="grow"><strong>Feeling festive?</strong><div className="small muted">Matside is dressed up for December</div>
-            <button className="link-btn" style={{ padding: 0, marginTop: 4 }} onClick={() => setFestiveOpen(true)}>Take a look</button></div>
-          <button className="icon-btn" aria-label="Hide" onClick={() => festive.set({ hideCard: true })}><IClose width={16} height={16} /></button>
-        </div>
-      )}
       {todo > 0 && <Link href="/onboarding/" className="alert info" style={{ display: 'block', marginBottom: 14 }}>You have {todo} getting-started step{todo === 1 ? '' : 's'} left. Tap to finish setting up.</Link>}
 
       {notes.length > 0 && (
@@ -323,19 +314,6 @@ function Me() {
           act((pos) => supabase.rpc('rs_start_shift', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_shift: null, p_area: id, p_comment: null }), 'Shift started');
         }} />}
 
-      {festiveOpen && (
-        <div className="sheet-backdrop" onClick={() => setFestiveOpen(false)}>
-          <div className="sheet" role="dialog" aria-modal="true" aria-label="Let's get festive" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-body" style={{ textAlign: 'center', paddingTop: 22 }}>
-              <ITree width={44} height={44} style={{ color: 'var(--go)', margin: '0 auto' }} />
-              <h2 style={{ fontSize: 22, margin: '8px 0 4px' }}>Let&apos;s get festive</h2>
-              <p className="muted">Your Home tab gets a festive make-over.</p>
-              <div style={{ textAlign: 'left' }}><FestiveToggles /></div>
-              <button className="big" style={{ width: '100%', marginTop: 14 }} onClick={() => setFestiveOpen(false)}>Done</button>
-            </div>
-          </div>
-        </div>
-      )}
       {more && (
         <Modal title="Start shift" onClose={() => setMore(false)} footer={<><button onClick={() => setMore(false)}>Cancel</button><button className="go" disabled={busy || !unschedLoc} onClick={() => clockIn(unschedLoc)}>Start unscheduled shift</button></>}>
           <p className="muted" style={{ margin: 0 }}>Not on the roster right now? You can still start a shift. Your manager will see it marked as unscheduled.</p>

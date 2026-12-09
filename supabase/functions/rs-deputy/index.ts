@@ -1,0 +1,331 @@
+// Matside: read data from Deputy and import it. Called only by the database (x-rs-secret) or a super admin.
+// Never sends emails or texts: it only reads Deputy and writes Matside rows.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+// deno-lint-ignore no-explicit-any
+type Row = Record<string, any>;
+const json = (d: unknown, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'Content-Type': 'application/json' } });
+
+async function authorised(req: Request) {
+  const sec = req.headers.get('x-rs-secret');
+  if (sec) {
+    const { data } = await db.rpc('rs_send_secret_ok', { p: sec });
+    if (data === true) return true;
+  }
+  const jwt = (req.headers.get('Authorization') || '').replace('Bearer ', '');
+  if (!jwt) return false;
+  const { data: u } = await db.auth.getUser(jwt);
+  if (!u?.user) return false;
+  const { data: pa } = await db.from('rs_platform_admins').select('user_id').eq('user_id', u.user.id).maybeSingle();
+  return !!pa;
+}
+
+function deputyEnv() {
+  const names = Object.keys(Deno.env.toObject()).filter((k) => /deputy/i.test(k));
+  const val = (re: RegExp) => { const k = names.find((n) => re.test(n)); return k ? Deno.env.get(k)! : undefined; };
+  const token = val(/token|key|secret|access/i) || (names.length === 1 ? Deno.env.get(names[0]) : undefined);
+  let base = val(/url|domain|host|install|endpoint|subdomain/i);
+  if (base && !/^https?:/.test(base)) base = base.includes('.') ? `https://${base}` : `https://${base}.au.deputy.com`;
+  return { names, token, base: base?.replace(/\/+$/, '') };
+}
+
+async function dget(env: ReturnType<typeof deputyEnv>, path: string) {
+  const r = await fetch(`${env.base}${path}`, { headers: { Authorization: `Bearer ${env.token}`, Accept: 'application/json' } });
+  if (!r.ok) throw new Error(`${path} ${r.status} ${(await r.text()).slice(0, 160)}`);
+  return r.json();
+}
+/** Every record of a Deputy resource, 500 at a time. */
+async function all(env: ReturnType<typeof deputyEnv>, obj: string, search: Record<string, unknown> = {}, limit = 20000) {
+  const out: Row[] = [];
+  for (let start = 0; start < limit; start += 500) {
+    const r = await fetch(`${env.base}/api/v1/resource/${obj}/QUERY`, {
+      method: 'POST', headers: { Authorization: `Bearer ${env.token}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ search, sort: { Id: 'asc' }, start, max: 500 }),
+    });
+    if (!r.ok) throw new Error(`${obj} ${r.status} ${(await r.text()).slice(0, 160)}`);
+    const page = await r.json() as Row[];
+    out.push(...page);
+    if (page.length < 500) break;
+  }
+  const seen = new Set();
+  return out.filter((r) => (r.Id == null || seen.has(r.Id) ? r.Id == null : (seen.add(r.Id), true)));
+}
+const trim = (v: unknown) => typeof v === 'string' ? v.slice(0, 40) : (v && typeof v === 'object') ? '[obj]' : v;
+
+const dateOnly = (s?: string | null) => (s ? String(s).slice(0, 10) : null);
+const unix = (n: number) => new Date(n * 1000).toISOString();
+const breakMins = (m?: string | null) => { const t = m ? String(m).slice(11, 16) : ''; const [h, mi] = t.split(':').map(Number); return (h || 0) * 60 + (mi || 0); };
+const short = (n: string) => n.replace(/^Australian Martial Arts Academy\s*/i, '').trim() || n;
+const ROLE: Record<string, string> = { 'system administrator': 'system_admin', 'location manager': 'location_manager', supervisor: 'supervisor', employee: 'employee', advisor: 'advisor' };
+
+async function chunked<T>(rows: T[], fn: (c: T[]) => Promise<void>, size = 400) { for (let i = 0; i < rows.length; i += size) await fn(rows.slice(i, i + size)); }
+async function must<T>(p: PromiseLike<{ data: T; error: any }>, what: string) { const { data, error } = await p; if (error) throw new Error(`${what}: ${error.message}`); return data; }
+
+async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: Row) {
+  const log: Row = {};
+  const mapRows = await must(db.from('rs_deputy_map').select('kind, deputy_id, local_id').eq('business_id', biz), 'map');
+  const map = new Map<string, string>((mapRows as Row[]).map((r) => [`${r.kind}:${r.deputy_id}`, r.local_id]));
+  const newMap: Row[] = [];
+  const idFor = (kind: string, did: number) => { const k = `${kind}:${did}`; let id = map.get(k); if (!id) { id = crypto.randomUUID(); map.set(k, id); } newMap.push({ business_id: biz, kind, deputy_id: did, local_id: id, synced_at: new Date().toISOString() }); return id; };
+  const flushMap = async () => { await chunked(newMap.splice(0), async (c) => { await must(db.from('rs_deputy_map').upsert(c, { onConflict: 'business_id,kind,deputy_id' }), 'save map'); }); };
+
+  // Locations
+  const companies = (await all(env, 'Company')).filter((c) => c.IsWorkplace);
+  const addrIds = companies.map((c) => c.Address).filter(Boolean);
+  const addrs = addrIds.length ? await all(env, 'Address', { s1: { field: 'Id', type: 'in', data: addrIds } }) : [];
+  const addrById = new Map(addrs.map((a) => [a.Id, a]));
+  const existingLocs = await must(db.from('rs_locations').select('id, name').eq('business_id', biz), 'locations') as Row[];
+  const locRows: Row[] = [];
+  for (const c of companies) {
+    if (!map.has(`company:${c.Id}`)) { const m = existingLocs.find((l) => short(c.CompanyName).toLowerCase() === l.name.toLowerCase()); if (m) map.set(`company:${c.Id}`, m.id); }
+    const a = addrById.get(c.Address) || {};
+    const address = ['Street1', 'Street2', 'City', 'Postcode'].map((k) => a[k]).filter((v) => v && typeof v === 'string' && !/^\d{1,3}$/.test(v)).join(', ') || null;
+    const row: Row = { id: idFor('company', c.Id), business_id: biz, name: short(c.CompanyName), timezone: 'Australia/Sydney', archived: !c.Active };
+    if (address) row.address = address;
+    if (a.Latitude && a.Longitude) { row.lat = Number(a.Latitude); row.lng = Number(a.Longitude); }
+    locRows.push(row);
+  }
+  await must(db.from('rs_locations').upsert(locRows, { onConflict: 'id', defaultToNull: false }), 'save locations');
+  log.locations = locRows.length;
+  await flushMap();
+  const locOf = (companyId: number) => map.get(`company:${companyId}`);
+
+  // Areas
+  const units = await all(env, 'OperationalUnit');
+  const existingAreas = await must(db.from('rs_areas').select('id, name, location_id').eq('business_id', biz), 'areas') as Row[];
+  const areaRows: Row[] = [];
+  for (const u of units) {
+    const loc = locOf(u.Company); if (!loc) continue;
+    if (!map.has(`unit:${u.Id}`)) { const m = existingAreas.find((x) => x.location_id === loc && x.name.toLowerCase() === String(u.OperationalUnitName).toLowerCase()); if (m) map.set(`unit:${u.Id}`, m.id); }
+    areaRows.push({ id: idFor('unit', u.Id), business_id: biz, location_id: loc, name: u.OperationalUnitName, colour: u.Colour || '#7B61FF', cost_centre: u.PayrollExportName || null, sort_order: u.RosterSortOrder || 0, archived: !u.Active || u.ShowOnRoster === false });
+  }
+  await must(db.from('rs_areas').upsert(areaRows, { onConflict: 'id', defaultToNull: false }), 'save areas');
+  // Areas set up by hand before the import that Deputy doesn't have
+  const keep = new Set(areaRows.map((r) => r.id));
+  const extra = existingAreas.filter((a) => !keep.has(a.id)).map((a) => a.id);
+  if (extra.length) await must(db.from('rs_areas').update({ archived: true }).in('id', extra), 'archive old areas');
+  log.areas = areaRows.length; log.areas_archived = extra.length;
+  await flushMap();
+  const areaOf = (unitId: number) => map.get(`unit:${unitId}`);
+  const areaLoc = new Map(areaRows.map((r) => [r.id, r.location_id]));
+
+  // Staff
+  const [emps, contacts, roles, agreements] = await Promise.all([all(env, 'Employee'), all(env, 'Contact'), all(env, 'EmployeeRole'), all(env, 'EmployeeAgreement')]);
+  let contracts: Row[] = []; try { contracts = await all(env, 'EmploymentContract'); } catch { /* not available */ }
+  const contactById = new Map(contacts.map((c) => [c.Id, c]));
+  const roleName = new Map(roles.map((r) => [r.Id, String(r.Role).toLowerCase()]));
+  const contractName = new Map(contracts.map((c) => [c.Id, String(c.Name || c.Title || '')]));
+  const agreementOf = new Map<number, Row>();
+  for (const a of agreements) if (a.Active || !agreementOf.has(a.EmployeeId)) agreementOf.set(a.EmployeeId, a);
+  const existingMem = await must(db.from('rs_members').select('id, display_name, user_id, role').eq('business_id', biz), 'members') as Row[];
+  const existingPriv = await must(db.from('rs_member_private').select('member_id, email, phone, dob').eq('business_id', biz), 'private') as Row[];
+  const privByMember = new Map(existingPriv.map((p) => [p.member_id, p]));
+  const memRows: Row[] = [], privRows: Row[] = [], payRows: Row[] = [];
+  const userToMember = new Map<number, string>();
+  for (const e of emps) {
+    const c = contactById.get(e.Contact) || {};
+    const email = String(c.Email || c.Email1 || '').trim().toLowerCase() || null;
+    const phone = String(c.Mobile || c.Phone1 || '').trim() || null;
+    if (!map.has(`employee:${e.Id}`)) {
+      const byEmail = email && existingPriv.find((p) => (p.email || '').toLowerCase() === email);
+      const byName = existingMem.find((m) => m.display_name.toLowerCase() === String(e.DisplayName).toLowerCase() || (e.FirstName && m.display_name.toLowerCase() === String(e.FirstName).toLowerCase() && byEmail));
+      const m = byEmail ? existingMem.find((x) => x.id === byEmail.member_id) : byName;
+      if (m) map.set(`employee:${e.Id}`, m.id);
+    }
+    const id = idFor('employee', e.Id);
+    if (e.UserId) userToMember.set(e.UserId, id);
+    const existing = existingMem.find((m) => m.id === id);
+    const ag = agreementOf.get(e.Id);
+    const cname = (ag && contractName.get(ag.Contract)) || '';
+    // Deputy contract names here are pay rates (e.g. "Weekly Weekday $40.00"), not job titles.
+    // New staff start as casual; existing staff keep the employment type set in Matside.
+    const et = /part[ -]?time/i.test(cname) ? 'part_time' : /full[ -]?time/i.test(cname) ? 'full_time' : 'casual';
+    const rate = Number((cname.match(/\$([0-9]+(?:\.[0-9]+)?)/) || [])[1]) || 0;
+    const role = ROLE[roleName.get(e.Role) || ''] || 'employee';
+    const row: Row = { id, business_id: biz };
+    if (!existing) Object.assign(row, { display_name: e.DisplayName, role, employment_type: et, status: e.Active ? 'invited' : 'archived' });
+    else {
+      if (!existing.user_id) row.display_name = e.DisplayName;
+      if (existing.role !== 'system_admin') row.role = role;
+      if (!e.Active && !existing.user_id) row.status = 'archived';
+    }
+    memRows.push(row);
+    const p = privByMember.get(id);
+    privRows.push({ member_id: id, business_id: biz, email: p?.email || email, phone: p?.phone || phone, dob: p?.dob || dateOnly(e.DateOfBirth) });
+    if (ag && (ag.PayrollId || !existing)) payRows.push({ member_id: id, business_id: biz, ...(ag.PayrollId ? { payroll_id: ag.PayrollId } : {}), ...(!existing && (ag.BaseRate || rate) ? { base_rate: ag.BaseRate || rate } : {}) });
+  }
+  // New rows need every required column, existing rows only what changed
+  const newMem = memRows.filter((r) => r.display_name && !existingMem.some((m) => m.id === r.id));
+  const oldMem = memRows.filter((r) => !newMem.includes(r));
+  if (newMem.length) await must(db.from('rs_members').insert(newMem), 'add staff');
+  for (const r of oldMem) await must(db.from('rs_members').update(r).eq('id', r.id), 'update staff');
+  await must(db.from('rs_member_private').upsert(privRows, { onConflict: 'member_id', defaultToNull: false }), 'save contact details');
+  if (payRows.length) await must(db.from('rs_member_pay').upsert(payRows, { onConflict: 'member_id', defaultToNull: false }), 'save pay ids');
+  await flushMap();
+  log.staff_added = newMem.length; log.staff_updated = oldMem.length;
+  const memOf = (empId: number) => (empId ? map.get(`employee:${empId}`) : undefined);
+
+  // Rosters
+  const since = Math.floor(Date.now() / 1000) - (opts.weeks_back ?? 8) * 7 * 86400;
+  const rosters = await all(env, 'Roster', { s1: { field: 'StartTime', type: 'ge', data: since } }, 20000);
+  const shiftRows: Row[] = [];
+  for (const r of rosters) {
+    const area = areaOf(r.OperationalUnit); if (!area || !(r.EndTime > r.StartTime)) continue;
+    shiftRows.push({ id: idFor('roster', r.Id), business_id: biz, location_id: areaLoc.get(area), area_id: area, member_id: r.Open ? null : memOf(r.Employee) || null,
+      start_at: unix(r.StartTime), end_at: unix(r.EndTime), break_minutes: breakMins(r.Mealbreak), notes: r.Comment || null,
+      published_at: r.Published ? (r.Modified || r.Created) : null, has_unpublished_changes: !r.Published,
+      confirmed_at: r.ConfirmStatus === 2 && r.ConfirmTime ? unix(r.ConfirmTime) : null, late_alerted_at: new Date().toISOString() });
+  }
+  await chunked(shiftRows, async (c) => { await must(db.from('rs_shifts').upsert(c, { onConflict: 'id' }), 'save shifts'); });
+  await flushMap();
+  log.shifts = shiftRows.length;
+
+  // Timesheets
+  const sheets = await all(env, 'Timesheet', {}, 20000);
+  const existingTs = new Set(((await must(db.from('rs_timesheets').select('id').eq('business_id', biz), 'ts')) as Row[]).map((t) => t.id));
+  const tsRows: Row[] = [];
+  const worked = new Map<string, Set<string>>();
+  for (const t of sheets) {
+    if (t.Discarded || t.IsLeave) continue;
+    const mem = memOf(t.Employee); const area = areaOf(t.OperationalUnit); if (!mem || !area) continue;
+    const open = !!t.IsInProgress;
+    if (!open && !(t.EndTime > t.StartTime)) continue;
+    const id = idFor('timesheet', t.Id);
+    if (existingTs.has(id)) continue; // never overwrite a timesheet already in Matside
+    tsRows.push({ id, business_id: biz, member_id: mem, shift_id: t.Roster ? map.get(`roster:${t.Roster}`) || null : null, location_id: areaLoc.get(area), area_id: area,
+      clock_in: unix(t.StartTime), clock_out: open ? null : unix(t.EndTime), break_minutes: breakMins(t.Mealbreak), source: 'manual',
+      status: open ? 'open' : t.TimeApproved ? 'approved' : 'pending', notes: [t.EmployeeComment, t.SupervisorComment].filter(Boolean).join(' / ') || null,
+      edit_reason: 'Imported from Deputy', approved_at: t.TimeApproved ? (t.Modified || null) : null });
+    if (!worked.has(mem)) worked.set(mem, new Set()); worked.get(mem)!.add(areaLoc.get(area)!);
+  }
+  await chunked(tsRows, async (c) => { await must(db.from('rs_timesheets').insert(c), 'save timesheets'); });
+  await flushMap();
+  log.timesheets = tsRows.length;
+
+  // Which locations and areas each person works in (from their shifts and timesheets)
+  const memAreas = new Set<string>();
+  for (const s of shiftRows) if (s.member_id) { memAreas.add(`${s.member_id}|${s.area_id}`); if (!worked.has(s.member_id)) worked.set(s.member_id, new Set()); worked.get(s.member_id)!.add(s.location_id); }
+  for (const t of tsRows) memAreas.add(`${t.member_id}|${t.area_id}`);
+  const ml = [...worked].flatMap(([m, ls]) => [...ls].map((l) => ({ member_id: m, location_id: l })));
+  const ma = [...memAreas].map((k) => { const [member_id, area_id] = k.split('|'); return { member_id, area_id }; });
+  if (ml.length) await must(db.from('rs_member_locations').upsert(ml, { onConflict: 'member_id,location_id', ignoreDuplicates: true }), 'staff locations');
+  if (ma.length) await must(db.from('rs_member_areas').upsert(ma, { onConflict: 'member_id,area_id', ignoreDuplicates: true }), 'staff areas');
+  log.staff_locations = ml.length; log.staff_areas = ma.length;
+
+  // Leave types and requests
+  const rules = await all(env, 'LeaveRules');
+  const types = await must(db.from('rs_leave_types').select('id, name').eq('business_id', biz), 'leave types') as Row[];
+  const key = (n: string) => /annual|vacation/i.test(n) ? 'annual' : /personal|sick|carer/i.test(n) ? 'personal' : /long service/i.test(n) ? 'long' : /unpaid/i.test(n) ? 'unpaid' : n.toLowerCase();
+  const typeRows: Row[] = [];
+  for (const r of rules) {
+    if (!map.has(`leaverule:${r.Id}`)) { const m = types.find((t) => key(t.name) === key(r.Name)); if (m) map.set(`leaverule:${r.Id}`, m.id); }
+    const id = idFor('leaverule', r.Id);
+    if (!types.some((t) => t.id === id)) typeRows.push({ id, business_id: biz, name: r.Name.replace(/\s*\(.*\)$/, ''), paid: !!r.PaidLeave, archived: !r.Visible });
+  }
+  if (typeRows.length) await must(db.from('rs_leave_types').insert(typeRows), 'leave types');
+  const leaves = await all(env, 'Leave');
+  const ST: Record<number, string> = { 0: 'pending', 1: 'approved', 2: 'declined', 3: 'cancelled' };
+  const leaveRows: Row[] = [];
+  for (const l of leaves) {
+    const mem = memOf(l.Employee); const lt = map.get(`leaverule:${l.LeaveRule}`); if (!mem || !lt) continue;
+    const sd = dateOnly(l.StartTimeLocalized || l.DateStart)!, ed = dateOnly(l.EndTimeLocalized || l.DateEnd)!;
+    leaveRows.push({ id: idFor('leave', l.Id), business_id: biz, member_id: mem, leave_type_id: lt, start_date: sd, end_date: ed < sd ? sd : ed, hours: Math.max(0, Number(l.TotalHours) || 0),
+      reason: l.Comment || null, status: ST[l.Status] || 'pending', decision_note: l.ApprovalComment || null, created_at: l.Created });
+  }
+  if (leaveRows.length) await must(db.from('rs_leave_requests').upsert(leaveRows, { onConflict: 'id' }), 'leave requests');
+  await flushMap();
+  log.leave_types_added = typeRows.length; log.leave_requests = leaveRows.length;
+
+  // Training records become qualifications
+  const [mods, recs] = await Promise.all([all(env, 'TrainingModule'), all(env, 'TrainingRecord')]);
+  const qt = mods.map((m) => ({ id: idFor('module', m.Id), business_id: biz, name: m.Title, expires: (m.RenewalPeriodMonths || 0) > 0 }));
+  if (qt.length) await must(db.from('rs_qual_types').upsert(qt, { onConflict: 'id' }), 'qualification types');
+  const qr = recs.filter((r) => memOf(r.Employee) && map.get(`module:${r.Module}`) && r.Active !== false).map((r) => ({ id: idFor('training', r.Id), business_id: biz, member_id: memOf(r.Employee), type_id: map.get(`module:${r.Module}`), issued_on: dateOnly(r.TrainingDate), expires_on: dateOnly(r.ExpiryDate), number: r.Comment || null }));
+  if (qr.length) await must(db.from('rs_member_quals').upsert(qr, { onConflict: 'id' }), 'qualifications');
+  await flushMap();
+  log.qualification_types = qt.length; log.qualifications = qr.length;
+
+  // Availability: repeating entries become weekly rules, one-off entries in the next 8 weeks become dated ones
+  const av = await all(env, 'EmployeeAvailability', {}, 20000);
+  const horizon = Date.now() + 56 * 86400000;
+  const seen = new Set<string>(); const avRows: Row[] = [];
+  for (const a of av) {
+    const mem = memOf(a.Employee); if (!mem || !a.StartTimeLocalized) continue;
+    const st = String(a.StartTimeLocalized), en = String(a.EndTimeLocalized);
+    const allDay = st.slice(11, 16) === '00:00' && (en.slice(11, 16) === '00:00' || en.slice(11, 16) === '23:59');
+    const times = allDay ? { start_time: null, end_time: null } : { start_time: st.slice(11, 16), end_time: en.slice(11, 16) === '00:00' ? '23:59' : en.slice(11, 16) };
+    if (a.Schedule) {
+      const wd = new Date(st.slice(0, 10) + 'T12:00:00Z').getUTCDay();
+      const k = `${mem}|${a.Schedule}|${wd}|${times.start_time}`; if (seen.has(k)) continue; seen.add(k);
+      avRows.push({ id: idFor('availsched', Number(a.Schedule) * 10 + wd), business_id: biz, member_id: mem, kind: 'unavailable', weekday: wd, on_date: null, ...times, note: a.Comment || null });
+    } else {
+      const d = new Date(st).getTime(); if (d < Date.now() - 86400000 || d > horizon) continue;
+      avRows.push({ id: idFor('avail', a.Id), business_id: biz, member_id: mem, kind: 'unavailable', weekday: null, on_date: st.slice(0, 10), ...times, note: a.Comment || null });
+    }
+  }
+  if (avRows.length) await chunked(avRows, async (c) => { await must(db.from('rs_availability').upsert(c, { onConflict: 'id' }), 'availability'); });
+  await flushMap();
+  log.availability = avRows.length;
+
+  // Newsfeed posts (no read confirmation, so nobody is notified)
+  const memos = await all(env, 'Memo');
+  const posts = memos.filter((m) => m.Active && m.Content).map((m) => ({ id: idFor('memo', m.Id), business_id: biz, author_id: userToMember.get(m.Creator) || null, body: String(m.Title ? `${m.Title}\n\n` : '') + String(m.Content).replace(/<[^>]+>/g, '').trim(), requires_ack: false, created_at: m.Created }));
+  if (posts.length) await must(db.from('rs_posts').upsert(posts, { onConflict: 'id' }), 'posts');
+  await flushMap();
+  log.posts = posts.length;
+  return log;
+}
+
+Deno.serve(async (req) => {
+  if (!(await authorised(req))) return json({ error: 'Not allowed' }, 401);
+  const body = await req.json().catch(() => ({}));
+  const env = deputyEnv();
+  if (!env.base && body.business) {
+    const { data: b } = await db.from('rs_businesses').select('settings').eq('id', body.business).maybeSingle();
+    const u = (b?.settings as Record<string, string> | null)?.deputy_url;
+    if (u) env.base = u;
+  }
+  if (typeof body.base === 'string' && /^https:\/\/[a-z0-9-]+\.[a-z]{2}\.deputy\.com$/.test(body.base)) env.base = body.base;
+  if (body.action === 'find') {
+    // Try likely install addresses for this key
+    const tries: Record<string, unknown> = {};
+    for (const b of (body.candidates as string[]) || []) {
+      if (!/^https:\/\/[a-z0-9-]+\.[a-z]{2}\.deputy\.com$/.test(b)) continue;
+      try {
+        const r = await fetch(`${b}/api/v1/me`, { headers: { Authorization: `Bearer ${env.token}`, Accept: 'application/json' }, redirect: 'manual' });
+        tries[b] = r.status;
+        if (r.status === 200) { const j = await r.json(); return json({ found: b, name: j.Name, company: j.Company, tries }); }
+      } catch (e) { tries[b] = (e as Error).message.slice(0, 60); }
+    }
+    return json({ found: null, tries });
+  }
+  if (body.action === 'probe') {
+    const out: Record<string, unknown> = { names: env.names, has_token: !!env.token, token_len: env.token?.length, base: env.base || null };
+    if (env.token && env.base) {
+      const r = await fetch(`${env.base}/api/v1/me`, { headers: { Authorization: `Bearer ${env.token}`, Accept: 'application/json' } });
+      const t = await r.text();
+      out.me_status = r.status;
+      try { const j = JSON.parse(t); out.me = { Name: j.Name, Company: j.Company, Portfolio: j.Portfolio, UserId: j.UserId, EmployeeId: j.EmployeeId, Permissions: Array.isArray(j.Permissions) ? j.Permissions.length : undefined }; } catch { out.me_text = t.slice(0, 200); }
+    }
+    return json(out);
+  }
+  if (!env.token || !env.base) return json({ error: 'Deputy key or address missing', names: env.names }, 400);
+  if (body.action === 'read') {
+    const objs: string[] = body.objects || ['Company', 'OperationalUnit', 'Employee', 'Contact', 'EmployeeRole', 'Roster', 'Timesheet', 'Leave', 'LeaveRules', 'TrainingModule', 'TrainingRecord', 'Memo', 'EmployeeAgreement', 'PayRules', 'Task', 'EmployeeAvailability'];
+    const out: Record<string, unknown> = {};
+    for (const o of objs) {
+      try {
+        const rows = await all(env, o, body.search?.[o] || {}, body.limit || 20000);
+        out[o] = { count: rows.length, fields: rows[0] ? Object.keys(rows[0]).filter((k) => k !== '_DPMetaData') : [], sample: rows[0] ? Object.fromEntries(Object.entries(rows[0]).filter(([k]) => k !== '_DPMetaData').map(([k, v]) => [k, trim(v)])) : null };
+      } catch (e) { out[o] = { error: (e as Error).message }; }
+    }
+    return json(out);
+  }
+  if (body.action === 'import') {
+    if (!body.business) return json({ error: 'business required' }, 400);
+    try { return json({ ok: true, ...(await runImport(env, body.business, body)) }); }
+    catch (e) { return json({ error: (e as Error).message }, 500); }
+  }
+  return json({ error: 'Unknown action' }, 400);
+});
