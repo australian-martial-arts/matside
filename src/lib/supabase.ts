@@ -7,6 +7,7 @@ export const supabase = createClient(url, key, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'matside-auth' },
 });
 
+export const supabaseUrl = url;
 export const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 /** Absolute URL of a page in this app (used for email links). */

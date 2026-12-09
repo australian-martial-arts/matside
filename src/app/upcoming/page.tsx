@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Shell } from '@/components/Shell';
-import { IBack, IChevron } from '@/components/Icons';
+import { IBack, IChevron, IMore } from '@/components/Icons';
+import { CalendarSheet } from '@/components/CalendarSheet';
 import { useApp } from '@/lib/app';
 import { supabase } from '@/lib/supabase';
 import { addDays, fmtDay, fmtTime, localDate, startOfWeek, today } from '@/lib/time';
@@ -33,6 +34,8 @@ function Upcoming() {
   const tz = biz.timezone;
   const me = app.me;
   const [shifts, setShifts] = useState<Shift[] | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [cal, setCal] = useState(false);
 
   useEffect(() => {
     if (!me) return;
@@ -59,8 +62,13 @@ function Upcoming() {
     <div className="upcoming-page">
       <div className="sub-head">
         <button className="icon-btn" aria-label="Back" onClick={back}><IBack /></button>
-        <h2>Upcoming Shifts</h2><span style={{ width: 38 }} />
+        <h2>Upcoming Shifts</h2>
+        <div className="more-wrap">
+          <button className="icon-btn" aria-label="More" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><IMore /></button>
+          {menu && <div className="more-menu" role="menu"><button role="menuitem" onClick={() => { setMenu(false); setCal(true); }}>Add to calendar</button></div>}
+        </div>
       </div>
+      {cal && <CalendarSheet onClose={() => setCal(false)} />}
       {shifts && groups.length === 0 && <p className="muted">No upcoming shifts published yet.</p>}
       {groups.map((g) => (
         <div key={g.start} className="card week-card">

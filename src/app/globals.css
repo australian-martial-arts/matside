@@ -687,3 +687,12 @@ select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0
 .shift-line.row-link { display: flex; align-items: center; gap: 10px; color: inherit; }
 .week-card .shift-line:first-of-type { border-top: 0; }
 .shift-line.row-link .chev { color: var(--ink-3); width: 18px; height: 18px; flex: none; }
+
+/* Add to calendar */
+.cal-opt { display: flex; align-items: center; gap: 10px; width: 100%; justify-content: flex-start; margin-bottom: 8px; min-height: 46px; }
+.cal-opt svg { width: 20px; height: 20px; flex: none; }
+a.cal-opt.disabled { opacity: .5; pointer-events: none; }
+.more-wrap { position: relative; }
+.more-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 190px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop); padding: 6px; z-index: 30; }
+.more-menu button { width: 100%; justify-content: flex-start; background: none; border: 0; min-height: 40px; border-radius: 10px; font-weight: 550; }
+.more-menu button:hover { background: var(--panel-2); }

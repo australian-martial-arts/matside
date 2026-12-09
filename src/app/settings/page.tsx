@@ -236,6 +236,9 @@ function Settings() {
             <label className="check"><input type="checkbox" checked={settings.auto_approve_timesheets === 'true'} onChange={(e) => setSetting('auto_approve_timesheets', e.target.checked ? 'true' : 'false')} />
               Auto-approve timesheets that match the roster within
               <input className="inline" type="number" min={0} max={60} style={{ width: 64 }} defaultValue={num('auto_approve_tolerance', '10')} onBlur={(e) => setSetting('auto_approve_tolerance', e.target.value)} /> minutes</label>
+            <label className="check"><input type="checkbox" checked={settings.shift_reminders !== 'false'} onChange={(e) => setSetting('shift_reminders', e.target.checked ? 'true' : 'false')} />
+              Remind staff of their shift
+              <input className="inline" type="number" min={10} max={240} style={{ width: 64 }} defaultValue={num('shift_reminder_min', '60')} onBlur={(e) => setSetting('shift_reminder_min', e.target.value)} /> minutes before it starts</label>
             <label className="check"><input type="checkbox" checked={settings.late_alerts !== 'false'} onChange={(e) => setSetting('late_alerts', e.target.checked ? 'true' : 'false')} />
               Alert managers when someone hasn&apos;t clocked in
               <input className="inline" type="number" min={1} max={120} style={{ width: 64 }} defaultValue={num('late_alert_min', '10')} onBlur={(e) => setSetting('late_alert_min', e.target.value)} /> minutes after their start</label>
