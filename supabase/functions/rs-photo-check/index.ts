@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
     const names = Object.keys(Deno.env.toObject());
     const keyName = ['ANTHROPIC_API_KEY', 'ANTHROPIC_KEY', 'CLAUDE_API_KEY'].find((n) => names.includes(n))
       || names.find((k) => /anthropic/i.test(k) && /key/i.test(k)) || names.find((k) => /claude/i.test(k) && /api.?key/i.test(k));
-    const key = keyName ? Deno.env.get(keyName) : undefined;
+    const key = keyName ? Deno.env.get(keyName)?.trim() : undefined;
     if (key && logo && split(logo)) {
       const r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
