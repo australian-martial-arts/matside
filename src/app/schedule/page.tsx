@@ -129,8 +129,8 @@ function Schedule() {
 
       {open && (
         <Modal title="Shift details" onClose={() => setOpen(null)} footer={<>
-          {open.member_id === me?.id && <Link href="/shifts/" className="btn">Swap or give away</Link>}
-          {!open.member_id && open.published_at && <Link href="/shifts/#open" className="btn primary">Claim this shift</Link>}
+          {open.member_id === me?.id && <Link href="/shifts/" className="btn">Offer or swap</Link>}
+          {!open.member_id && open.published_at && app.can('claim_shifts') && <Link href="/shifts/#open" className="btn primary">Claim this shift</Link>}
           {app.isManager && <Link href="/roster/" className="btn">Edit on roster</Link>}
           <button onClick={() => setOpen(null)}>Close</button>
         </>}>

@@ -11,7 +11,7 @@ export default function ShiftsPage() {
   return <Shell><Shifts /></Shell>;
 }
 
-const KIND_LABEL: Record<ShiftRequest['kind'], string> = { claim: 'Claim', offer: 'Offer', giveaway: 'Give away', swap: 'Swap' };
+const KIND_LABEL: Record<ShiftRequest['kind'], string> = { claim: 'Pick up', offer: 'Open offer', giveaway: 'Offer', swap: 'Swap' };
 const STATUS_LABEL: Record<ShiftRequest['status'], string> = {
   awaiting_colleague: 'Waiting for colleague', awaiting_manager: 'Waiting for manager', approved: 'Approved',
   declined: 'Declined', cancelled: 'Cancelled', expired: 'Expired',
@@ -109,7 +109,7 @@ function Shifts() {
                     <div key={s.id} className="item">
                       <span className="dot" style={{ background: area(s.area_id)?.colour, width: 4, height: 34 }} />
                       <div className="grow"><strong>{when(s)}</strong><div className="muted small">{area(s.area_id)?.name} · {loc(s.location_id)}</div></div>
-                      {p ? <span className="badge warn">Requested</span> : <button className="primary sm" disabled={busy} onClick={() => claim(s)}>Claim</button>}
+                      {p ? <span className="badge warn">Requested</span> : app.can('claim_shifts') ? <button className="primary sm" disabled={busy} onClick={() => claim(s)}>Claim</button> : null}
                     </div>
                   );
                 })}
@@ -129,8 +129,8 @@ function Shifts() {
                       <div className="grow"><strong>{when(s)}</strong><div className="muted small">{area(s.area_id)?.name} · {loc(s.location_id)}</div></div>
                       {p ? <><span className="badge warn">{KIND_LABEL[p.kind]}: {STATUS_LABEL[p.status].toLowerCase()}</span><button className="sm" onClick={() => cancel(p)}>Cancel</button></>
                         : !started && <>
-                          <button className="sm" onClick={() => setGive({ shift: s, to: '', note: '' })}>Give away</button>
-                          <button className="sm" onClick={() => setSwap({ shift: s, theirs: '', note: '' })}>Swap</button>
+                          {app.can('swap_shifts') && <button className="sm" onClick={() => setGive({ shift: s, to: '', note: '' })}>Offer</button>}
+                          {app.can('swap_shifts') && <button className="sm" onClick={() => setSwap({ shift: s, theirs: '', note: '' })}>Swap</button>}
                         </>}
                     </div>
                   );
@@ -159,10 +159,10 @@ function Shifts() {
       </div>
 
       {give && (
-        <Modal title="Give away shift" onClose={() => setGive(null)} footer={<><button onClick={() => setGive(null)}>Cancel</button>
-          <button className="primary" disabled={busy} onClick={() => { run(supabase.rpc('rs_giveaway_shift', { p_shift: give.shift.id, p_to: give.to || null, p_note: give.note }), () => (give.to ? 'Asked your colleague' : 'Shift offered to the team')); setGive(null); }}>Send</button></>}>
+        <Modal title="Offer your shift" onClose={() => setGive(null)} footer={<><button onClick={() => setGive(null)}>Cancel</button>
+          <button className="primary" disabled={busy} onClick={() => { run(supabase.rpc('rs_giveaway_shift', { p_shift: give.shift.id, p_to: give.to || null, p_note: give.note }), () => (give.to ? 'Asked your colleague' : 'Shift offered to the team')); setGive(null); }}>Offer shift</button></>}>
           <p>{when(give.shift)}</p>
-          <Field label="Who should take it?">
+          <Field label="Offer it to">
             <select value={give.to} onChange={(e) => setGive({ ...give, to: e.target.value })}>
               <option value="">Anyone who can work it</option>
               {colleagues.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}

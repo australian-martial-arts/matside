@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { can as canDo, type PermKey, type Perms } from './perms';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import type { Area, Business, Location, Member, MemberPrivate, Role } from './types';
@@ -18,6 +19,8 @@ interface AppState {
   /** The location picked at the top of the app ('' means all locations). */
   locationId: string;
   setLocationId: (id: string) => void;
+  /** Can the signed-in person do this themselves? Managers always can. */
+  can: (key: PermKey) => boolean;
   me: Member | null;
   role: Role | null;
   isSuper: boolean;
@@ -204,7 +207,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const pf = personFor(memberId);
       return pf ? payFor(block, pf.person, pf.rules, { tz, holidays, priorWeekHours }) : null;
     };
+    const permDefaults = ((business?.settings as Record<string, unknown> | undefined)?.perms || {}) as Perms;
+    const can = (key: PermKey) => isManager || canDo(me, permDefaults, key);
     return {
+      can,
       payInfo, templates, holidays, payBlocks, payOne,
       ready, session, businesses, business, setBusinessId, locationId, setLocationId, me, role, isSuper, isAdmin, isManager, canSeePay,
       locations, areas, members, privates, pay, memberLocations, memberAreas, managedLocationIds, managedAreaIds,

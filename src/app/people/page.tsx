@@ -4,6 +4,7 @@ import { Shell } from '@/components/Shell';
 import { Empty, Field, Modal } from '@/components/ui';
 import { MemberQuals } from '@/components/Quals';
 import { useApp } from '@/lib/app';
+import { PERMS, type Perms } from '@/lib/perms';
 import { supabase, appUrl, errMsg } from '@/lib/supabase';
 import { fmtMoney } from '@/lib/time';
 import { EMPLOYMENT_LABEL, ROLE_LABEL, type LeaveType, type Member, type Role } from '@/lib/types';
@@ -13,6 +14,7 @@ type Draft = {
   job_title: string; base_rate: string; can_see_pay: boolean; locations: string[]; areas: string[];
   emergency_name: string; emergency_phone: string; dob: string; status: Member['status'];
   pay_template_id: string; junior_override: boolean; payroll_id: string; classification: string;
+  perms: Perms;
 };
 
 export default function PeoplePage() {
@@ -40,7 +42,7 @@ function People() {
   const openNew = () => setDraft({
     display_name: '', email: '', phone: '', role: 'employee', employment_type: 'casual', job_title: 'Instructor', base_rate: '',
     can_see_pay: false, locations: app.managedLocationIds.length === 1 ? [...app.managedLocationIds] : [], areas: [],
-    emergency_name: '', emergency_phone: '', dob: '', status: 'invited', pay_template_id: '', junior_override: false, payroll_id: '', classification: 'Level 2',
+    emergency_name: '', emergency_phone: '', dob: '', status: 'invited', pay_template_id: '', junior_override: false, payroll_id: '', classification: 'Level 2', perms: {},
   });
   const openEdit = (m: Member) => {
     const p = app.privates[m.id];
@@ -51,6 +53,7 @@ function People() {
       emergency_name: p?.emergency_name || '', emergency_phone: p?.emergency_phone || '', dob: p?.dob || '', status: m.status,
       pay_template_id: app.payInfo[m.id]?.pay_template_id || '', junior_override: !!app.payInfo[m.id]?.junior_override,
       payroll_id: app.payInfo[m.id]?.payroll_id || '', classification: m.classification || '',
+      perms: (m.perms || {}) as Perms,
     });
   };
 
@@ -78,6 +81,7 @@ function People() {
         business_id: biz, display_name: draft.display_name.trim(), role: draft.role, employment_type: draft.employment_type,
         job_title: draft.job_title.trim() || null, can_see_pay: app.isAdmin ? draft.can_see_pay : false,
         classification: draft.classification.trim() || null,
+        perms: draft.perms,
       };
       let id = draft.id;
       if (id) {
@@ -255,6 +259,28 @@ function People() {
                   if (error) app.toast(errMsg(error), 'error'); else app.toast('Kiosk PIN set');
                 }}>Set kiosk PIN</button>
                 
+              </div>
+            )}
+            {(!draft.id || canManage(editingMember!)) && (draft.role === 'employee' || draft.role === 'supervisor') && (
+              <div>
+                <div className="small" style={{ fontWeight: 500, color: 'var(--ink-2)', marginBottom: 6 }}>What they can do</div>
+                <div className="toggle-list perm-list">
+                  {PERMS.map((p) => {
+                    const def = (app.business?.settings?.perms as Perms | undefined)?.[p.key] !== false;
+                    const v = draft.perms[p.key];
+                    return (
+                      <label key={p.key} className="toggle-row">
+                        <span className="grow">{p.label}</span>
+                        <select className="inline perm-select" value={v === undefined ? '' : v ? 'yes' : 'no'}
+                          onChange={(e) => { const n = { ...draft.perms }; if (e.target.value === '') delete n[p.key]; else n[p.key] = e.target.value === 'yes'; setDraft({ ...draft, perms: n }); }}>
+                          <option value="">Default ({def ? 'Yes' : ('off' in p ? p.off : 'No')})</option>
+                          <option value="yes">Yes</option>
+                          <option value="no">{'off' in p ? p.off : 'No'}</option>
+                        </select>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
             )}
             {draft.id && <div><div className="small" style={{ fontWeight: 500, color: 'var(--ink-2)', marginBottom: 6 }}>Qualifications</div><MemberQuals memberId={draft.id} canVerify={!readOnly} /></div>}

@@ -643,3 +643,5 @@ select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0
 .area-tiles button.on { border-color: var(--c, var(--accent)); background: color-mix(in srgb, var(--c, var(--accent)) 14%, var(--panel)); box-shadow: 0 0 0 1px var(--c, var(--accent)); }
 .tag.pub-btn { background: var(--accent); color: #fff; border: 0; min-height: 0; cursor: pointer; }
 .tag.pub-btn:hover { filter: brightness(1.1); }
+.tablet-note { flex: 1; min-height: 52px; display: flex; align-items: center; justify-content: center; text-align: center; border-radius: 14px; background: var(--panel-2); color: var(--ink-2); font-weight: 600; padding: 0 14px; }
+.perm-select { width: auto; min-height: 34px; font-size: 14px; }

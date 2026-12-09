@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Shell } from '@/components/Shell';
 import { Field, Modal } from '@/components/ui';
 import { useApp } from '@/lib/app';
+import { PERMS, type Perms } from '@/lib/perms';
 import { supabase, errMsg, appUrl } from '@/lib/supabase';
 import { TIMEZONES } from '@/lib/time';
 import type { Area, LeaveType, Location } from '@/lib/types';
@@ -164,10 +165,23 @@ function Settings() {
 
         {app.isAdmin && (
           <div className="card stack">
-            <h2 style={{ margin: 0 }}>Staff self-service</h2>
+            <h2 style={{ margin: 0 }}>What staff can do</h2>
+            <div className="toggle-list">
+              {PERMS.map((p) => {
+                const cur = (settings.perms || {}) as Perms;
+                return (
+                  <label key={p.key} className="toggle-row">
+                    <span className="grow">{p.label}</span>
+                    <input type="checkbox" className="switch" checked={cur[p.key] !== false}
+                      onChange={(e) => setSetting('perms', { ...cur, [p.key]: e.target.checked })} />
+                  </label>
+                );
+              })}
+            </div>
+            <p className="muted small" style={{ margin: 0 }}>The default for everyone. Change it for one person in People.</p>
             <label className="check"><input type="checkbox" checked={settings.staff_see_team !== false && settings.staff_see_team !== 'false'} onChange={(e) => setSetting('staff_see_team', e.target.checked ? 'true' : 'false')} />Staff can see the team roster for their locations</label>
             <label className="check"><input type="checkbox" checked={settings.auto_approve_claims === 'true'} onChange={(e) => setSetting('auto_approve_claims', e.target.checked ? 'true' : 'false')} />Open shift claims are approved automatically (first eligible person gets it)</label>
-            <label className="check"><input type="checkbox" checked={settings.auto_approve_swaps === 'true'} onChange={(e) => setSetting('auto_approve_swaps', e.target.checked ? 'true' : 'false')} />Swaps and giveaways between eligible staff are approved automatically</label>
+            <label className="check"><input type="checkbox" checked={settings.auto_approve_swaps === 'true'} onChange={(e) => setSetting('auto_approve_swaps', e.target.checked ? 'true' : 'false')} />Shift offers and swaps between eligible staff are approved automatically</label>
           </div>
         )}
 

@@ -207,11 +207,13 @@ function Me() {
           <div className="hero-actions">
             {openTs ? <>
               <button className="big" onClick={breakToggle} disabled={busy}>{onBreak ? 'End break' : 'Start break'}</button>
-              <button className="big go" onClick={clockOut} disabled={busy}>Clock out</button>
-            </> : <>
+              {app.can('clock_out_phone')
+                ? <button className="big go" onClick={clockOut} disabled={busy}>Clock out</button>
+                : <div className="tablet-note">End your shift on the tablet</div>}
+            </> : app.can('clock_in_phone') ? <>
               <button className="big go" onClick={openSheet} disabled={busy}>{busy ? 'Checking location…' : 'Start shift'}</button>
               <button className="big" style={{ flex: '0 0 64px' }} aria-label="Start in another area" onClick={() => setPicker(true)}>•••</button>
-            </>}
+            </> : <div className="tablet-note">Start your shift on the tablet at your location</div>}
           </div>
         )}
       </div>
@@ -259,7 +261,7 @@ function Me() {
       </div>
 
       <div className="card" style={{ marginBottom: 14 }}>
-        <div className="card-title"><span className="tile red"><IUmbrella /></span><h2>Time off</h2><Link href="/leave/?new=1" style={{ fontWeight: 600 }}>Add leave</Link></div>
+        <div className="card-title"><span className="tile red"><IUmbrella /></span><h2>Time off</h2>{app.can('request_leave') && <Link href="/leave/?new=1" style={{ fontWeight: 600 }}>Add leave</Link>}</div>
         {leave.map((l) => (
           <Link key={l.id} href="/leave/" className="shift-line" style={{ display: 'block', color: 'inherit' }}>
             <div className="row" style={{ justifyContent: 'space-between' }}><div className="when" style={{ fontSize: 15 }}>{leaveNames[l.leave_type_id] || 'Leave'}</div>{l.status === 'pending' && <span className="badge warn">Pending</span>}</div>
@@ -346,8 +348,8 @@ function Me() {
                 )}
               </div>
               <div className="sheet-foot row" style={{ gap: 8 }}>
-                <Link href="/shifts/" className="btn" style={{ flex: 1, justifyContent: 'center' }}>Swap or give away</Link>
-                {soon && d.id === next?.id && !openTs && <button className="go" style={{ flex: 1 }} onClick={() => { setDetail(null); openSheet(); }}>Start shift</button>}
+                <Link href="/shifts/" className="btn" style={{ flex: 1, justifyContent: 'center' }}>Offer or swap</Link>
+                {soon && d.id === next?.id && !openTs && app.can('clock_in_phone') && <button className="go" style={{ flex: 1 }} onClick={() => { setDetail(null); openSheet(); }}>Start shift</button>}
               </div>
             </div>
           </div>

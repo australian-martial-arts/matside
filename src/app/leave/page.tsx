@@ -41,7 +41,7 @@ function Leave() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (!me || !types.length) return;
-    if (new URLSearchParams(window.location.search).get('new') && !form) {
+    if (new URLSearchParams(window.location.search).get('new') && !form && app.can('request_leave')) {
       const mt = types.filter((t) => t.applies_to.includes(me.employment_type));
       if (mt.length) setForm({ type: mt[0].id, start: addDays(today(biz.timezone), 7), end: addDays(today(biz.timezone), 7), hours: '7.6', reason: '', file: null });
       window.history.replaceState(null, '', window.location.pathname);
@@ -104,8 +104,8 @@ function Leave() {
       <div className="page-head">
         <h1>Leave and availability</h1>
         <div className="row">
-          <button onClick={() => setAv({ recurring: true, weekday: 1, date: today(biz.timezone), allDay: true, start: '09:00', end: '17:00', kind: 'unavailable', note: '' })}>Add availability</button>
-          <button className="primary" disabled={!myTypes.length} onClick={() => setForm({ type: myTypes[0]?.id || '', start: addDays(today(biz.timezone), 7), end: addDays(today(biz.timezone), 7), hours: '7.6', reason: '', file: null })}>Request leave</button>
+          {app.can('set_availability') && <button onClick={() => setAv({ recurring: true, weekday: 1, date: today(biz.timezone), allDay: true, start: '09:00', end: '17:00', kind: 'unavailable', note: '' })}>Add availability</button>}
+          {app.can('request_leave') && <button className="primary" disabled={!myTypes.length} onClick={() => setForm({ type: myTypes[0]?.id || '', start: addDays(today(biz.timezone), 7), end: addDays(today(biz.timezone), 7), hours: '7.6', reason: '', file: null })}>Request leave</button>}
         </div>
       </div>
 
