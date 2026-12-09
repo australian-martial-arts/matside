@@ -257,19 +257,17 @@ function Roster() {
 
   const shiftCard = (s: Shift, showArea: boolean) => {
     const a = areaById(s.area_id);
-    const w = warningsFor(s);
     const editable = canEditArea(s.area_id);
     return (
       <div key={s.id} className={`shift ${s.published_at ? '' : 'draft'} ${s.member_id ? '' : 'open'}`} style={{ ['--c' as string]: a?.colour }}
         draggable={editable} onDragStart={(e) => { e.dataTransfer.setData('text/plain', s.id); e.dataTransfer.effectAllowed = 'move'; }}
-        onClick={(e) => { e.stopPropagation(); if (editable) openEdit(s); }} title={w.join('\n')}>
+        onClick={(e) => { e.stopPropagation(); if (editable) openEdit(s); }}>
         <div className="tm">{fmtTime(s.start_at, tz)} – {s.until_required ? 'until required' : fmtTime(s.end_at, tz)}</div>
         <div className="who">{showArea ? a?.name : memberName(s.member_id)}</div>
         <div className="flags">
           {!s.published_at && <span className="flag d">Draft</span>}
           {s.published_at && s.has_unpublished_changes && <span className="flag d">Changed</span>}
           {s.published_at && !s.has_unpublished_changes && s.member_id && s.confirmed_at && <span className="flag">Seen</span>}
-          {w.length > 0 && <span className="flag w">{w.length} warning{w.length > 1 ? 's' : ''}</span>}
         </div>
       </div>
     );
@@ -307,7 +305,6 @@ function Roster() {
   // ---------- Deputy-style week: one column per day, every shift stacked by start time ----------
   const nowIso = new Date().toISOString();
   const weekStats = (() => {
-    const w = inRange.map((x) => warningsFor(x).length > 0);
     let unavailable = 0;
     for (const m of rosterMembers) for (const d of dates) if (blocks(m.id, d).some((b) => b.kind !== 'leave')) unavailable++;
     const leaveApproved = new Set(leave.filter((l) => l.end_date >= start && l.start_date <= addDays(start, days - 1)).map((l) => l.id)).size;
@@ -317,7 +314,6 @@ function Roster() {
       published: inRange.filter((x) => x.published_at && !x.has_unpublished_changes).length,
       confirm: inRange.filter((x) => x.published_at && x.member_id && !x.confirmed_at && x.start_at > nowIso).length,
       open: inRange.filter((x) => !x.member_id).length,
-      warnings: w.filter(Boolean).length,
       leaveApproved, leavePending: pendingLeave, unavailable,
     };
   })();
@@ -326,12 +322,11 @@ function Roster() {
 
   const weekCard = (x: Shift) => {
     const a = areaById(x.area_id);
-    const w = warningsFor(x);
     const editable = canEditArea(x.area_id);
     const locked = x.end_at < nowIso;
-    const cls = ['dshift', !x.published_at ? 'draft' : x.has_unpublished_changes ? 'changed' : '', !x.member_id ? 'open' : '', w.length ? 'warn' : '', locked ? 'locked' : ''].join(' ');
+    const cls = ['dshift', !x.published_at ? 'draft' : x.has_unpublished_changes ? 'changed' : '', !x.member_id ? 'open' : '', locked ? 'locked' : ''].join(' ');
     return (
-      <div key={x.id} className={cls} style={{ ['--c' as string]: a?.colour }} title={w.join('\n')}
+      <div key={x.id} className={cls} style={{ ['--c' as string]: a?.colour }}
         draggable={editable && !locked} onDragStart={(e) => { e.dataTransfer.setData('text/plain', x.id); e.dataTransfer.effectAllowed = 'move'; }}
         onClick={(e) => { e.stopPropagation(); if (editable) openEdit(x); }}>
         <div className="tm">{fmtTime(x.start_at, tz).replace(':00', '')} – {x.until_required ? 'late' : fmtTime(x.end_at, tz).replace(':00', '')}</div>
@@ -340,7 +335,6 @@ function Roster() {
         <div className="tags">
           {!x.published_at && <span className="tag draft">Draft</span>}
           {x.published_at && x.has_unpublished_changes && <span className="tag draft">Changed</span>}
-          {w.length > 0 && <span className="tag warn">{w.length} warning{w.length > 1 ? 's' : ''}</span>}
           {!x.member_id && <span className="tag open">Open</span>}
           {locked && <span className="tag lock" title="This shift has finished">Locked</span>}
         </div>
@@ -393,7 +387,6 @@ function Roster() {
         <span><i className="lg unpub" />{weekStats.unpublished} unpublished</span>
         <span><i className="lg pub" />{weekStats.published} published</span>
         <span><i className="lg open" />{weekStats.open} open shift{weekStats.open === 1 ? '' : 's'}</span>
-        <span><i className="lg warn" />{weekStats.warnings} warning{weekStats.warnings === 1 ? '' : 's'}</span>
         <span><i className="lg leave" />{weekStats.leaveApproved} leave approved</span>
         <span><i className="lg pend" />{weekStats.leavePending} leave pending</span>
         <span><i className="lg unav" />{weekStats.unavailable} unavailable</span>

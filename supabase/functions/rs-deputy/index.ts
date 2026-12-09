@@ -172,7 +172,7 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   const shiftRows: Row[] = [];
   for (const r of rosters) {
     const area = areaOf(r.OperationalUnit); if (!area || !(r.EndTime > r.StartTime)) continue;
-    shiftRows.push({ id: idFor('roster', r.Id), business_id: biz, location_id: areaLoc.get(area), area_id: area, member_id: r.Open ? null : memOf(r.Employee) || null,
+    shiftRows.push({ id: idFor('roster', r.Id), business_id: biz, location_id: areaLoc.get(area), area_id: area, member_id: memOf(r.Employee) || null, // Deputy can flag a shift "Open" while someone is still on it
       start_at: unix(r.StartTime), end_at: unix(r.EndTime), break_minutes: breakMins(r.Mealbreak), notes: r.Comment || null,
       published_at: r.Published ? (r.Modified || r.Created) : null, has_unpublished_changes: !r.Published,
       confirmed_at: r.ConfirmStatus === 2 && r.ConfirmTime ? unix(r.ConfirmTime) : null, late_alerted_at: new Date().toISOString() });
