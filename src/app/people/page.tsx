@@ -1,0 +1,235 @@
+'use client';
+import { useState } from 'react';
+import { Shell } from '@/components/Shell';
+import { Empty, Field, Modal } from '@/components/ui';
+import { useApp } from '@/lib/app';
+import { supabase, appUrl, errMsg } from '@/lib/supabase';
+import { fmtMoney } from '@/lib/time';
+import { EMPLOYMENT_LABEL, ROLE_LABEL, type Member, type Role } from '@/lib/types';
+
+type Draft = {
+  id?: string; display_name: string; email: string; phone: string; role: Member['role']; employment_type: string;
+  job_title: string; base_rate: string; can_see_pay: boolean; locations: string[]; areas: string[];
+  emergency_name: string; emergency_phone: string; dob: string; status: Member['status'];
+};
+
+export default function PeoplePage() {
+  return <Shell need="office"><People /></Shell>;
+}
+
+function People() {
+  const app = useApp();
+  const [q, setQ] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const assignableRoles: Member['role'][] = app.isAdmin
+    ? ['system_admin', 'location_manager', 'supervisor', 'employee', 'advisor']
+    : ['supervisor', 'employee'];
+  const canManage = (m: Member) => app.isAdmin || (app.role === 'location_manager' && ['employee', 'supervisor'].includes(m.role)
+    && (!(app.memberLocations[m.id] || []).length || app.memberLocations[m.id].some((l) => app.managedLocationIds.includes(l))));
+  const locName = (id: string) => app.locations.find((l) => l.id === id)?.name || '';
+
+  const list = app.members
+    .filter((m) => (showArchived ? m.status === 'archived' : m.status !== 'archived'))
+    .filter((m) => !q || m.display_name.toLowerCase().includes(q.toLowerCase()) || (app.privates[m.id]?.email || '').toLowerCase().includes(q.toLowerCase()));
+
+  const openNew = () => setDraft({
+    display_name: '', email: '', phone: '', role: 'employee', employment_type: 'casual', job_title: 'Instructor', base_rate: '',
+    can_see_pay: false, locations: app.managedLocationIds.length === 1 ? [...app.managedLocationIds] : [], areas: [],
+    emergency_name: '', emergency_phone: '', dob: '', status: 'invited',
+  });
+  const openEdit = (m: Member) => {
+    const p = app.privates[m.id];
+    setDraft({
+      id: m.id, display_name: m.display_name, email: p?.email || '', phone: p?.phone || '', role: m.role, employment_type: m.employment_type,
+      job_title: m.job_title || '', base_rate: app.pay[m.id] != null ? String(app.pay[m.id]) : '', can_see_pay: m.can_see_pay,
+      locations: app.memberLocations[m.id] || [], areas: app.memberAreas[m.id] || [],
+      emergency_name: p?.emergency_name || '', emergency_phone: p?.emergency_phone || '', dob: p?.dob || '', status: m.status,
+    });
+  };
+
+  const invite = async (memberId: string, quiet = false) => {
+    const { data, error } = await supabase.functions.invoke('rs-invite', { body: { member_id: memberId, redirect_to: appUrl('/account/') } });
+    if (error) {
+      let msg = errMsg(error);
+      try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* keep message */ }
+      app.toast(msg, 'error');
+      return;
+    }
+    const s = (data as { status?: string })?.status;
+    if (s === 'invited') app.toast('Invite sent');
+    else if (s === 'existing_account') app.toast('They already have an account. They will see this business next time they sign in.');
+    else if (s === 'already_joined') { if (!quiet) app.toast('Already joined'); }
+  };
+
+  const save = async () => {
+    if (!draft) return;
+    if (!draft.display_name.trim()) return app.toast('Name is required', 'error');
+    setBusy(true);
+    try {
+      const biz = app.business!.id;
+      const memberRow = {
+        business_id: biz, display_name: draft.display_name.trim(), role: draft.role, employment_type: draft.employment_type,
+        job_title: draft.job_title.trim() || null, can_see_pay: app.isAdmin ? draft.can_see_pay : false,
+      };
+      let id = draft.id;
+      if (id) {
+        const { error } = await supabase.from('rs_members').update(memberRow).eq('id', id);
+        if (error) throw error;
+      } else {
+        const { data, error } = await supabase.from('rs_members').insert({ ...memberRow, status: draft.email ? 'invited' : 'active' }).select().single();
+        if (error) throw error;
+        id = data.id as string;
+      }
+      const priv = {
+        member_id: id, business_id: biz, email: draft.email.trim().toLowerCase() || null, phone: draft.phone.trim() || null,
+        emergency_name: draft.emergency_name.trim() || null, emergency_phone: draft.emergency_phone.trim() || null, dob: draft.dob || null,
+      };
+      const { error: pe } = draft.id && app.privates[id]
+        ? await supabase.from('rs_member_private').update(priv).eq('member_id', id)
+        : await supabase.from('rs_member_private').insert(priv);
+      if (pe) throw /duplicate/i.test(pe.message) ? new Error('Someone in this business already has that email address') : pe;
+      if (app.canSeePay && draft.base_rate !== '') {
+        const { error } = await supabase.from('rs_member_pay').upsert({ member_id: id, business_id: biz, base_rate: Number(draft.base_rate), updated_at: new Date().toISOString() });
+        if (error) throw error;
+      }
+      // Locations and areas I manage: replace with the selection; leave others alone
+      const curL = app.memberLocations[id] || [];
+      const addL = draft.locations.filter((l) => !curL.includes(l) && app.managedLocationIds.includes(l));
+      const delL = curL.filter((l) => !draft.locations.includes(l) && app.managedLocationIds.includes(l));
+      if (addL.length) { const { error } = await supabase.from('rs_member_locations').insert(addL.map((l) => ({ member_id: id, location_id: l }))); if (error) throw error; }
+      if (delL.length) { const { error } = await supabase.from('rs_member_locations').delete().eq('member_id', id).in('location_id', delL); if (error) throw error; }
+      const curA = app.memberAreas[id] || [];
+      const addA = draft.areas.filter((a) => !curA.includes(a) && app.managedAreaIds.includes(a));
+      const delA = curA.filter((a) => !draft.areas.includes(a) && app.managedAreaIds.includes(a));
+      if (addA.length) { const { error } = await supabase.from('rs_member_areas').insert(addA.map((a) => ({ member_id: id, area_id: a }))); if (error) throw error; }
+      if (delA.length) { const { error } = await supabase.from('rs_member_areas').delete().eq('member_id', id).in('area_id', delA); if (error) throw error; }
+
+      const isNew = !draft.id;
+      setDraft(null);
+      await app.reload();
+      app.toast(isNew ? 'Added' : 'Saved');
+      if (isNew && priv.email) await invite(id, true);
+    } catch (e) {
+      app.toast(errMsg(e), 'error');
+    } finally { setBusy(false); }
+  };
+
+  const setArchived = async (archived: boolean) => {
+    if (!draft?.id) return;
+    const me = app.members.find((m) => m.id === draft.id);
+    if (me?.user_id === app.session?.user.id) return app.toast("You can't archive yourself", 'error');
+    const { error } = await supabase.from('rs_members').update({ status: archived ? 'archived' : (me?.user_id ? 'active' : 'invited') }).eq('id', draft.id);
+    if (error) return app.toast(errMsg(error), 'error');
+    setDraft(null); app.reload();
+  };
+
+  const toggleIn = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+  const editingMember = draft?.id ? app.members.find((m) => m.id === draft.id) : null;
+  const readOnly = !!editingMember && !canManage(editingMember);
+
+  return (
+    <>
+      <div className="page-head">
+        <h1>People</h1>
+        <div className="row">
+          <input className="inline" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 200 }} />
+          <label className="check"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />Archived</label>
+          {app.isManager && <button className="primary" onClick={openNew}>Add person</button>}
+        </div>
+      </div>
+
+      <div className="card flush table-wrap">
+        {list.length === 0 ? <Empty>{showArchived ? 'No archived staff.' : 'No staff yet. Add your first team member.'}</Empty> : (
+          <table className="t">
+            <thead><tr><th>Name</th><th>Role</th><th>Type</th><th>Locations</th>{app.canSeePay && <th className="right">Base rate</th>}<th>Status</th><th /></tr></thead>
+            <tbody>
+              {list.map((m) => (
+                <tr key={m.id} className="click" onClick={() => openEdit(m)}>
+                  <td><strong>{m.display_name}</strong><div className="muted small">{[m.job_title, app.privates[m.id]?.email].filter(Boolean).join(' · ')}</div></td>
+                  <td>{ROLE_LABEL[m.role as Role]}</td>
+                  <td>{EMPLOYMENT_LABEL[m.employment_type]}</td>
+                  <td className="small">{(app.memberLocations[m.id] || []).map(locName).join(', ') || <span className="muted">All</span>}</td>
+                  {app.canSeePay && <td className="right">{app.pay[m.id] != null ? fmtMoney(app.pay[m.id]) : '—'}</td>}
+                  <td>{m.status === 'active' && m.user_id ? <span className="badge ok">Active</span>
+                    : m.status === 'archived' ? <span className="badge">Archived</span>
+                    : app.privates[m.id]?.email ? <span className="badge warn">Invited</span> : <span className="badge">No login</span>}</td>
+                  <td onClick={(e) => e.stopPropagation()}>
+                    {!m.user_id && m.status !== 'archived' && app.privates[m.id]?.email && canManage(m) && <button className="sm" onClick={() => invite(m.id)}>Resend invite</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {draft && (
+        <Modal title={draft.id ? draft.display_name || 'Edit person' : 'Add person'} onClose={() => setDraft(null)} wide
+          footer={readOnly ? <button onClick={() => setDraft(null)}>Close</button> : <>
+            {draft.id && (draft.status === 'archived'
+              ? <button onClick={() => setArchived(false)} style={{ marginRight: 'auto' }}>Restore</button>
+              : <button className="danger" onClick={() => setArchived(true)} style={{ marginRight: 'auto' }}>Archive</button>)}
+            <button onClick={() => setDraft(null)}>Cancel</button>
+            <button className="primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : draft.id ? 'Save' : draft.email ? 'Add and send invite' : 'Add'}</button>
+          </>}>
+          <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="grid2">
+              <Field label="Name"><input value={draft.display_name} onChange={(e) => setDraft({ ...draft, display_name: e.target.value })} /></Field>
+              <Field label="Job title"><input value={draft.job_title} onChange={(e) => setDraft({ ...draft, job_title: e.target.value })} placeholder="e.g. Instructor, Front desk" /></Field>
+              <Field label="Email" hint={draft.id ? undefined : 'They get an email invite to sign in'}><input type="email" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} disabled={!!editingMember?.user_id} /></Field>
+              <Field label="Mobile"><input type="tel" value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} /></Field>
+              <Field label="Access level">
+                <select value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as Member['role'] })}>
+                  {(assignableRoles.includes(draft.role) ? assignableRoles : [draft.role, ...assignableRoles]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                </select>
+              </Field>
+              <Field label="Employment type">
+                <select value={draft.employment_type} onChange={(e) => setDraft({ ...draft, employment_type: e.target.value })}>
+                  {Object.entries(EMPLOYMENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </Field>
+              {app.canSeePay && (
+                <Field label="Base hourly rate (AUD)" hint="Award rules come in a later phase">
+                  <input type="number" min={0} step="0.01" value={draft.base_rate} onChange={(e) => setDraft({ ...draft, base_rate: e.target.value })} />
+                </Field>
+              )}
+              <Field label="Date of birth" hint="Used later for junior rates"><input type="date" value={draft.dob} onChange={(e) => setDraft({ ...draft, dob: e.target.value })} /></Field>
+            </div>
+            {app.isAdmin && draft.role !== 'system_admin' && (
+              <label className="check"><input type="checkbox" checked={draft.can_see_pay} onChange={(e) => setDraft({ ...draft, can_see_pay: e.target.checked })} />Can see pay rates and wage costs</label>
+            )}
+            <div>
+              <div className="small" style={{ fontWeight: 500, color: 'var(--ink-2)', marginBottom: 6 }}>
+                Locations {draft.role === 'location_manager' ? '(they manage these)' : '(where they can work)'}
+              </div>
+              <div className="row">
+                {app.locations.filter((l) => !l.archived).map((l) => (
+                  <label key={l.id} className="check" style={{ opacity: app.managedLocationIds.includes(l.id) ? 1 : 0.5 }}>
+                    <input type="checkbox" disabled={!app.managedLocationIds.includes(l.id)} checked={draft.locations.includes(l.id)} onChange={() => setDraft({ ...draft, locations: toggleIn(draft.locations, l.id) })} />{l.name}
+                  </label>
+                ))}
+              </div>
+            </div>
+            {draft.role === 'supervisor' && (
+              <div>
+                <div className="small" style={{ fontWeight: 500, color: 'var(--ink-2)', marginBottom: 6 }}>Managed areas (supervisors can roster and approve these)</div>
+                <div className="row">
+                  {app.areas.filter((a) => !a.archived && app.managedAreaIds.includes(a.id)).map((a) => (
+                    <label key={a.id} className="check"><input type="checkbox" checked={draft.areas.includes(a.id)} onChange={() => setDraft({ ...draft, areas: toggleIn(draft.areas, a.id) })} />{a.name} <span className="muted small">({locName(a.location_id)})</span></label>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="grid2">
+              <Field label="Emergency contact"><input value={draft.emergency_name} onChange={(e) => setDraft({ ...draft, emergency_name: e.target.value })} /></Field>
+              <Field label="Emergency phone"><input type="tel" value={draft.emergency_phone} onChange={(e) => setDraft({ ...draft, emergency_phone: e.target.value })} /></Field>
+            </div>
+          </fieldset>
+        </Modal>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,260 @@
+'use client';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Shell } from '@/components/Shell';
+import { Empty, Field, Modal, Stat, StatusBadge } from '@/components/ui';
+import { useApp } from '@/lib/app';
+import { supabase, errMsg } from '@/lib/supabase';
+import { addDays, fmtDay, fmtHours, fmtMoney, fmtTime, localDate, localTime, paidHours, startOfWeek, today, zoned } from '@/lib/time';
+import type { Shift, Timesheet } from '@/lib/types';
+
+const VARIANCE_OK_MIN = 10;
+
+type Row = Timesheet & { shift?: Shift; hours: number; flags: string[]; varianceMin: number | null; rate: number };
+
+export default function TimesheetsPage() {
+  return <Shell need="office"><Timesheets /></Shell>;
+}
+
+function periodDays(p: string) { return p === 'fortnightly' ? 14 : 7; }
+
+function Timesheets() {
+  const app = useApp();
+  const biz = app.business!;
+  const tz = biz.timezone;
+  const len = periodDays(biz.pay_period);
+  const [start, setStart] = useState(() => startOfWeek(today(tz), biz.week_start));
+  const [locFilter, setLocFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('');
+  const [list, setList] = useState<Timesheet[]>([]);
+  const [shifts, setShifts] = useState<Shift[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState<Partial<Timesheet> & { _date?: string; _in?: string; _out?: string; _outDate?: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const fromIso = zoned(start, '00:00', tz);
+  const toIso = zoned(addDays(start, len), '00:00', tz);
+
+  const load = useCallback(async () => {
+    const [t, s] = await Promise.all([
+      supabase.from('rs_timesheets').select('*').eq('business_id', biz.id).gte('clock_in', fromIso).lt('clock_in', toIso).order('clock_in'),
+      supabase.from('rs_shifts').select('*').eq('business_id', biz.id).gte('start_at', new Date(new Date(fromIso).getTime() - 864e5).toISOString()).lt('start_at', toIso),
+    ]);
+    if (t.error) app.toast(errMsg(t.error), 'error');
+    setList((t.data || []) as Timesheet[]);
+    setShifts((s.data || []) as Shift[]);
+    setSelected(new Set());
+  }, [biz.id, fromIso, toIso, app]);
+  useEffect(() => { load(); }, [load]);
+
+  const name = (id: string) => app.members.find((m) => m.id === id)?.display_name || 'Unknown';
+  const areaName = (id: string | null) => (id ? app.areas.find((a) => a.id === id)?.name || '' : '');
+  const locName = (id: string) => app.locations.find((l) => l.id === id)?.name || '';
+  const canEdit = (t: Timesheet) => (t.area_id && app.managedAreaIds.includes(t.area_id)) || app.managedLocationIds.includes(t.location_id);
+  const visibleLocations = app.locations.filter((l) => !l.archived && (app.isAdmin || app.role === 'advisor' || app.managedLocationIds.includes(l.id)));
+
+  const rows: Row[] = useMemo(() => list
+    .filter((t) => (!locFilter || t.location_id === locFilter) && (!statusFilter || t.status === statusFilter))
+    .map((t) => {
+      const shift = shifts.find((s) => s.id === t.shift_id);
+      const hours = paidHours(t.clock_in, t.clock_out, t.break_minutes);
+      const flags: string[] = [];
+      let varianceMin: number | null = null;
+      if (!t.clock_out) flags.push('Still clocked in');
+      if (!shift) flags.push('Unscheduled');
+      else {
+        const late = (new Date(t.clock_in).getTime() - new Date(shift.start_at).getTime()) / 60000;
+        if (late > VARIANCE_OK_MIN) flags.push(`Late ${Math.round(late)} min`);
+        if (t.clock_out && !shift.until_required) {
+          const sched = paidHours(shift.start_at, shift.end_at, shift.break_minutes);
+          varianceMin = Math.round((hours - sched) * 60);
+          if (Math.abs(varianceMin) > VARIANCE_OK_MIN) flags.push(`${varianceMin > 0 ? '+' : ''}${varianceMin} min vs roster`);
+        }
+      }
+      if (hours > 5 && t.break_minutes === 0 && t.clock_out) flags.push('No break');
+      if (hours > 12) flags.push('Long shift');
+      if (t.source === 'manual') flags.push('Manual');
+      return { ...t, shift, hours, flags, varianceMin, rate: app.pay[t.member_id] || 0 };
+    }), [list, shifts, locFilter, statusFilter, app.pay]);
+
+  const pending = rows.filter((r) => r.status === 'pending' && canEdit(r));
+  const matching = pending.filter((r) => r.flags.length === 0);
+  const totalHours = rows.reduce((h, r) => h + r.hours, 0);
+  const totalCost = rows.reduce((c, r) => c + r.hours * r.rate, 0);
+
+  const setStatus = async (ids: string[], status: Timesheet['status']) => {
+    if (!ids.length) return;
+    setBusy(true);
+    const { error } = await supabase.from('rs_timesheets').update({ status }).in('id', ids);
+    setBusy(false);
+    if (error) return app.toast(errMsg(error), 'error');
+    app.toast(`${ids.length} timesheet${ids.length === 1 ? '' : 's'} ${status}`);
+    load();
+  };
+
+  const openEdit = (t?: Row) => {
+    if (t) setEditing({ ...t, _date: localDate(t.clock_in, tz), _in: localTime(t.clock_in, tz), _outDate: t.clock_out ? localDate(t.clock_out, tz) : localDate(t.clock_in, tz), _out: t.clock_out ? localTime(t.clock_out, tz) : '', edit_reason: '' });
+    else setEditing({ business_id: biz.id, member_id: '', location_id: locFilter || visibleLocations[0]?.id, area_id: null, break_minutes: 0, _date: today(tz), _in: '16:00', _outDate: today(tz), _out: '20:00', source: 'manual', edit_reason: '' });
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    if (!editing.member_id) return app.toast('Choose a staff member', 'error');
+    if (!editing.edit_reason?.trim()) return app.toast('Add a reason for the change', 'error');
+    const clock_in = zoned(editing._date!, editing._in!, tz);
+    let clock_out: string | null = editing._out ? zoned(editing._outDate || editing._date!, editing._out, tz) : null;
+    if (clock_out && clock_out <= clock_in && (editing._outDate || editing._date) === editing._date) clock_out = zoned(addDays(editing._date!, 1), editing._out!, tz);
+    const area = editing.area_id ? app.areas.find((a) => a.id === editing.area_id) : null;
+    const row = {
+      member_id: editing.member_id, clock_in, clock_out, break_minutes: Number(editing.break_minutes) || 0,
+      area_id: editing.area_id || null, location_id: area?.location_id || editing.location_id, notes: editing.notes || null,
+      edit_reason: editing.edit_reason.trim(),
+    };
+    setBusy(true);
+    const { error } = editing.id
+      ? await supabase.from('rs_timesheets').update(row).eq('id', editing.id)
+      : await supabase.from('rs_timesheets').insert({ ...row, business_id: biz.id, source: 'manual', status: clock_out ? 'pending' : 'open' });
+    setBusy(false);
+    if (error) return app.toast(errMsg(error), 'error');
+    setEditing(null); load();
+  };
+
+  const exportCsv = (onlyApproved: boolean) => {
+    const src = rows.filter((r) => r.clock_out && (!onlyApproved || r.status === 'approved'));
+    if (!src.length) return app.toast(onlyApproved ? 'No approved timesheets in this period' : 'Nothing to export', 'error');
+    const head = ['Employee', 'Email', 'Employment type', 'Date', 'Location', 'Area', 'Start', 'End', 'Break (min)', 'Hours',
+      ...(app.canSeePay ? ['Base rate', 'Cost'] : []), 'Status', 'Notes'];
+    const esc = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const lines = src.map((r) => {
+      const m = app.members.find((x) => x.id === r.member_id);
+      return [m?.display_name, app.privates[r.member_id]?.email || '', m?.employment_type, localDate(r.clock_in, tz), locName(r.location_id), areaName(r.area_id),
+        localTime(r.clock_in, tz), localTime(r.clock_out!, tz), r.break_minutes, r.hours.toFixed(2),
+        ...(app.canSeePay ? [r.rate.toFixed(2), (r.hours * r.rate).toFixed(2)] : []), r.status, r.notes || ''].map(esc).join(',');
+    });
+    const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `timesheets-${start}-to-${addDays(start, len - 1)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const staffOptions = app.members.filter((m) => m.status !== 'archived' && m.role !== 'advisor');
+
+  return (
+    <>
+      <div className="page-head">
+        <h1>Timesheets</h1>
+        <div className="row">
+          {app.isManager && <button onClick={() => openEdit()}>Add timesheet</button>}
+          <button onClick={() => exportCsv(false)}>Export all (CSV)</button>
+          <button className="primary" onClick={() => exportCsv(true)}>Export approved for payroll</button>
+        </div>
+      </div>
+
+      <div className="stats">
+        <Stat k="Timesheets" v={rows.length} />
+        <Stat k="Hours" v={fmtHours(totalHours)} />
+        {app.canSeePay && <Stat k="Cost (base rates)" v={fmtMoney(totalCost)} />}
+        <Stat k="Waiting for approval" v={rows.filter((r) => r.status === 'pending').length} />
+        <Stat k="Still clocked in" v={rows.filter((r) => r.status === 'open').length} />
+      </div>
+
+      <div className="roster-toolbar">
+        <div className="seg">
+          <button onClick={() => setStart(addDays(start, -len))}>Prev</button>
+          <button onClick={() => setStart(startOfWeek(today(tz), biz.week_start))}>This period</button>
+          <button onClick={() => setStart(addDays(start, len))}>Next</button>
+        </div>
+        <strong>{fmtDay(start, 'd MMM')} – {fmtDay(addDays(start, len - 1), 'd MMM yyyy')}</strong>
+        <span className="grow" />
+        <select className="inline" value={locFilter} onChange={(e) => setLocFilter(e.target.value)} aria-label="Location">
+          <option value="">All locations</option>
+          {visibleLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select>
+        <select className="inline" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Status">
+          <option value="">All statuses</option><option value="open">Clocked in</option><option value="pending">Pending</option>
+          <option value="approved">Approved</option><option value="rejected">Rejected</option>
+        </select>
+      </div>
+
+      {app.isManager && pending.length > 0 && (
+        <div className="row" style={{ marginBottom: 10 }}>
+          <button onClick={() => setStatus([...selected], 'approved')} disabled={busy || !selected.size}>Approve selected ({selected.size})</button>
+          <button onClick={() => setStatus(matching.map((r) => r.id), 'approved')} disabled={busy || !matching.length}
+            title={`Approves pending timesheets within ${VARIANCE_OK_MIN} minutes of the roster with no flags`}>
+            Approve all matching roster ({matching.length})
+          </button>
+        </div>
+      )}
+
+      <div className="card flush table-wrap">
+        {rows.length === 0 ? <Empty>No timesheets in this period.</Empty> : (
+          <table className="t">
+            <thead><tr>
+              {app.isManager && <th style={{ width: 30 }}><input type="checkbox" aria-label="Select all pending"
+                checked={pending.length > 0 && pending.every((p) => selected.has(p.id))}
+                onChange={(e) => setSelected(e.target.checked ? new Set(pending.map((p) => p.id)) : new Set())} /></th>}
+              <th>Staff</th><th>Date</th><th>Rostered</th><th>Actual</th><th className="right">Break</th><th className="right">Hours</th>
+              {app.canSeePay && <th className="right">Cost</th>}<th>Flags</th><th>Status</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className={canEdit(r) && app.isManager ? 'click' : ''} onClick={() => canEdit(r) && app.isManager && openEdit(r)}>
+                  {app.isManager && <td onClick={(e) => e.stopPropagation()}>{r.status === 'pending' && canEdit(r) && <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} aria-label="Select" />}</td>}
+                  <td><strong>{name(r.member_id)}</strong><div className="muted small">{areaName(r.area_id) || locName(r.location_id)}</div></td>
+                  <td className="nowrap">{fmtDay(localDate(r.clock_in, tz), 'EEE d MMM')}</td>
+                  <td className="nowrap muted">{r.shift ? `${fmtTime(r.shift.start_at, tz)} – ${r.shift.until_required ? 'until req.' : fmtTime(r.shift.end_at, tz)}` : '—'}</td>
+                  <td className="nowrap">{fmtTime(r.clock_in, tz)} – {r.clock_out ? fmtTime(r.clock_out, tz) : 'now'}</td>
+                  <td className="right">{r.break_minutes}m</td>
+                  <td className="right">{fmtHours(r.hours)}</td>
+                  {app.canSeePay && <td className="right">{fmtMoney(r.hours * r.rate)}</td>}
+                  <td>{r.flags.map((f) => <span key={f} className="badge warn" style={{ marginRight: 4 }}>{f}</span>)}</td>
+                  <td><StatusBadge s={r.status} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {editing && (
+        <Modal title={editing.id ? `Timesheet: ${name(editing.member_id!)}` : 'Add timesheet'} onClose={() => setEditing(null)}
+          footer={<>
+            {editing.id && editing.status !== 'approved' && editing.clock_out && <button onClick={() => { setStatus([editing.id!], 'approved'); setEditing(null); }}>Approve</button>}
+            {editing.id && editing.status === 'approved' && <button onClick={() => { setStatus([editing.id!], 'pending'); setEditing(null); }}>Unapprove</button>}
+            {editing.id && editing.status === 'pending' && <button className="danger" onClick={() => { setStatus([editing.id!], 'rejected'); setEditing(null); }}>Reject</button>}
+            <span className="grow" />
+            <button onClick={() => setEditing(null)}>Cancel</button>
+            <button className="primary" onClick={saveEdit} disabled={busy || editing.status === 'approved'}>Save changes</button>
+          </>}>
+          {editing.status === 'approved' && <div className="alert info">Approved timesheets are locked. Unapprove to edit.</div>}
+          {!editing.id && (
+            <Field label="Staff member">
+              <select value={editing.member_id || ''} onChange={(e) => setEditing({ ...editing, member_id: e.target.value })}>
+                <option value="">Choose…</option>
+                {staffOptions.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label="Area">
+            <select value={editing.area_id || ''} onChange={(e) => setEditing({ ...editing, area_id: e.target.value || null })}>
+              <option value="">No area</option>
+              {app.areas.filter((a) => app.managedAreaIds.includes(a.id)).map((a) => <option key={a.id} value={a.id}>{a.name} ({locName(a.location_id)})</option>)}
+            </select>
+          </Field>
+          <div className="grid2">
+            <Field label="Start date"><input type="date" value={editing._date} onChange={(e) => setEditing({ ...editing, _date: e.target.value, _outDate: e.target.value })} /></Field>
+            <Field label="Start time"><input type="time" value={editing._in} onChange={(e) => setEditing({ ...editing, _in: e.target.value })} /></Field>
+            <Field label="Finish date"><input type="date" value={editing._outDate} onChange={(e) => setEditing({ ...editing, _outDate: e.target.value })} /></Field>
+            <Field label="Finish time"><input type="time" value={editing._out} onChange={(e) => setEditing({ ...editing, _out: e.target.value })} /></Field>
+            <Field label="Unpaid break (minutes)"><input type="number" min={0} value={editing.break_minutes ?? 0} onChange={(e) => setEditing({ ...editing, break_minutes: Number(e.target.value) })} /></Field>
+          </div>
+          <Field label="Notes"><input value={editing.notes || ''} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></Field>
+          <Field label="Reason for change (kept in the audit log)"><input required value={editing.edit_reason || ''} onChange={(e) => setEditing({ ...editing, edit_reason: e.target.value })} placeholder="e.g. Forgot to clock out" /></Field>
+          {editing.in_lat != null && <div className="muted small">Clock-in location recorded ({editing.in_lat.toFixed(4)}, {editing.in_lng?.toFixed(4)}).</div>}
+        </Modal>
+      )}
+    </>
+  );
+}
