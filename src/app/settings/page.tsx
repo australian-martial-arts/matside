@@ -106,6 +106,8 @@ function Settings() {
     const row = {
       business_id: biz.id, name: loc.name.trim(), address: loc.address || null,
       lat: loc.lat ?? null, lng: loc.lng ?? null, geofence_m: loc.geofence_m || null,
+      phone_clock_in: loc.phone_clock_in !== false, phone_clock_out: loc.phone_clock_out !== false,
+      photo_clock_in: !!loc.photo_clock_in, photo_clock_out: !!loc.photo_clock_out,
     };
     if ((row.geofence_m && (row.lat == null || row.lng == null))) return app.toast('Set the coordinates to use a geofence', 'error');
     const { error } = loc.id ? await supabase.from('rs_locations').update(row).eq('id', loc.id) : await supabase.from('rs_locations').insert(row);
@@ -354,7 +356,7 @@ function Settings() {
                 <div>
                   <strong>{l.name}</strong> {l.archived && <span className="badge">Archived</span>}
                   <div className="muted small">
-                    {l.address || 'No address'} · {l.geofence_m ? `Clock-in limited to ${l.geofence_m} m` : 'No geofence'}
+                    {l.address || 'No address'} · {l.geofence_m ? `Within ${l.geofence_m} m` : 'No GPS limit'}{l.phone_clock_in === false ? ' · Tablet start only' : ''}{l.phone_clock_out === false ? ' · Tablet end only' : ''}{l.photo_clock_in || l.photo_clock_out ? ' · Photo' : ''}
                   </div>
                 </div>
                 <div className="row">
@@ -394,6 +396,19 @@ function Settings() {
               <button type="button" onClick={findFromAddress} disabled={locating}>Find from address</button>
               <button type="button" onClick={hereNow} disabled={locating}>{locating ? 'Locating…' : 'Use my current location'}</button>
             </div>
+          </div>
+          <div className="toggle-list">
+            {([
+              ['phone_clock_in', 'Staff can start shifts from their phone', true],
+              ['phone_clock_out', 'Staff can end shifts from their phone', true],
+              ['photo_clock_in', 'Photo needed to start a shift', false],
+              ['photo_clock_out', 'Photo needed to end a shift', false],
+            ] as const).map(([k, label, def]) => (
+              <label key={k} className="toggle-row">
+                <span className="grow">{label}</span>
+                <input type="checkbox" className="switch" checked={loc[k] === undefined || loc[k] === null ? def : !!loc[k]} onChange={(e) => setLoc({ ...loc, [k]: e.target.checked })} />
+              </label>
+            ))}
           </div>
         </Modal>
       )}

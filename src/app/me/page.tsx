@@ -6,6 +6,7 @@ import { Field, Modal } from '@/components/ui';
 import { InstallCard } from '@/components/Pwa';
 import { Lights, Snow } from '@/components/Festive';
 import { useFestive } from '@/lib/festive';
+import { CameraCapture } from '@/components/CameraCapture';
 import { IClock, IBuilding, IPin, ICoffee, IClose, ISearch } from '@/components/Icons';
 import { useOnboarding } from '@/components/Onboarding';
 import { IChevron, IChevronDown, ICalendar, IUmbrella, IStar, IInbox, IDoc } from '@/components/Icons';
@@ -55,6 +56,17 @@ function Me() {
   const [askBreak, setAskBreak] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [detail, setDetail] = useState<Shift | null>(null);
+  const [cam, setCam] = useState<{ title: string; resolve: (p: string | null) => void } | null>(null);
+  /** Opens the camera (3, 2, 1) when the location needs a photo. Returns undefined when no photo is needed, null if cancelled. */
+  const photoFor = (locId: string | null | undefined, kind: 'in' | 'out') => {
+    const l = app.locations.find((x) => x.id === locId);
+    if (!l || !(kind === 'in' ? l.photo_clock_in : l.photo_clock_out)) return Promise.resolve(undefined);
+    return new Promise<string | null>((resolve) => setCam({ title: kind === 'in' ? 'Photo to start your shift' : 'Photo to end your shift', resolve }));
+  };
+  const locAllows = (locId: string | null | undefined, kind: 'in' | 'out') => {
+    const l = app.locations.find((x) => x.id === locId);
+    return !l || (kind === 'in' ? l.phone_clock_in !== false : l.phone_clock_out !== false);
+  };
   const [sheetArea, setSheetArea] = useState<string | null>(null);
   const [comment, setComment] = useState('');
   const [picker, setPicker] = useState(false);
@@ -135,13 +147,20 @@ function Me() {
     } else { app.toast(ok); setMore(false); setSheet(false); setComment(''); }
     load();
   };
-  const clockIn = (loc?: string) => act((pos) => supabase.rpc('rs_clock_in', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_location: loc || null }), 'Shift started');
+  const startShift = async (o: { shift?: string | null; area?: string | null; loc?: string | null; comment?: string | null }) => {
+    const locId = o.area ? app.areas.find((a) => a.id === o.area)?.location_id : o.loc;
+    const photo = await photoFor(locId, 'in');
+    if (photo === null) return;
+    return act((pos) => supabase.rpc('rs_start_shift_v2', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null,
+      p_shift: o.shift ?? null, p_area: o.area ?? null, p_comment: o.comment ?? null, p_photo: photo ?? null }), 'Shift started');
+  };
+  const clockIn = (loc?: string) => {
+    const area = app.areas.filter((a) => a.location_id === loc && !a.archived).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))[0];
+    return startShift({ area: area?.id ?? null, loc });
+  };
   // The shift the Start shift sheet is about: the next rostered shift that hasn't been clocked yet
   const sheetShift = next && new Date(next.start_at).getTime() - now < 12 * 3600000 ? next : null;
-  const startFromSheet = () => act((pos) => supabase.rpc('rs_start_shift', {
-    p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null,
-    p_shift: sheetArea ? null : sheetShift?.id ?? null, p_area: sheetArea, p_comment: comment || null,
-  }), 'Shift started');
+  const startFromSheet = () => startShift({ shift: sheetArea ? null : sheetShift?.id ?? null, area: sheetArea, loc: sheetShift?.location_id, comment: comment || null });
   const openSheet = () => {
     if (!sheetShift && !myLocations.length) return app.toast('You are not set up at any location yet', 'error');
     setSheetArea(sheetShift ? null : null); setComment('');
@@ -152,7 +171,12 @@ function Me() {
   const settingsB = (biz.settings || {}) as Record<string, string>;
   const breakAfter = Number(settingsB.break_after_hours ?? 5);
   const breakMin = Number(settingsB.break_min_minutes ?? 30);
-  const doClockOut = (answer: string | null) => { setAskBreak(false); act((pos) => supabase.rpc('rs_clock_out', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_break_answer: answer }), 'Clocked out'); };
+  const doClockOut = async (answer: string | null) => {
+    setAskBreak(false);
+    const photo = await photoFor(openTs?.location_id, 'out');
+    if (photo === null) return;
+    act((pos) => supabase.rpc('rs_clock_out_v2', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_break_answer: answer, p_photo: photo ?? null }), 'Clocked out');
+  };
   const clockOut = async () => {
     if (openTs && breakAfter > 0) {
       const workedH = (Date.now() - new Date(openTs.clock_in).getTime()) / 3600000;
@@ -207,10 +231,10 @@ function Me() {
           <div className="hero-actions">
             {openTs ? <>
               <button className="big" onClick={breakToggle} disabled={busy}>{onBreak ? 'End break' : 'Start break'}</button>
-              {app.can('clock_out_phone')
+              {app.can('clock_out_phone') && locAllows(openTs.location_id, 'out')
                 ? <button className="big go" onClick={clockOut} disabled={busy}>Clock out</button>
                 : <div className="tablet-note">End your shift on the tablet</div>}
-            </> : app.can('clock_in_phone') ? <>
+            </> : app.can('clock_in_phone') && locAllows(sheetShift?.location_id, 'in') ? <>
               <button className="big go" onClick={openSheet} disabled={busy}>{busy ? 'Checking location…' : 'Start shift'}</button>
               <button className="big" style={{ flex: '0 0 64px' }} aria-label="Start in another area" onClick={() => setPicker(true)}>•••</button>
             </> : <div className="tablet-note">Start your shift on the tablet at your location</div>}
@@ -314,10 +338,11 @@ function Me() {
           setSheetArea(id); setComment('');
           if (sheetShift && id === sheetShift.area_id) { setSheetArea(null); setSheet(true); return; }
           if (sheetShift) { setSheet(true); return; }
-          act((pos) => supabase.rpc('rs_start_shift', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_shift: null, p_area: id, p_comment: null }), 'Shift started');
+          startShift({ area: id });
         }} />}
 
 
+      {cam && <CameraCapture title={cam.title} onDone={(p) => { const r = cam.resolve; setCam(null); r(p); }} />}
       {detail && (() => {
         const d = detail;
         const mins = Math.round((new Date(d.end_at).getTime() - new Date(d.start_at).getTime()) / 60000) - (d.break_minutes || 0);
@@ -349,7 +374,7 @@ function Me() {
               </div>
               <div className="sheet-foot row" style={{ gap: 8 }}>
                 <Link href="/shifts/" className="btn" style={{ flex: 1, justifyContent: 'center' }}>Offer or swap</Link>
-                {soon && d.id === next?.id && !openTs && app.can('clock_in_phone') && <button className="go" style={{ flex: 1 }} onClick={() => { setDetail(null); openSheet(); }}>Start shift</button>}
+                {soon && d.id === next?.id && !openTs && app.can('clock_in_phone') && locAllows(d.location_id, 'in') && <button className="go" style={{ flex: 1 }} onClick={() => { setDetail(null); openSheet(); }}>Start shift</button>}
               </div>
             </div>
           </div>

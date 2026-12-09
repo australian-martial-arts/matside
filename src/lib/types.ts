@@ -25,6 +25,7 @@ export interface Business {
 export interface Location {
   id: string; business_id: string; name: string; address: string | null; timezone: string | null;
   lat: number | null; lng: number | null; geofence_m: number | null; archived: boolean;
+  phone_clock_in?: boolean; phone_clock_out?: boolean; photo_clock_in?: boolean; photo_clock_out?: boolean;
 }
 export interface Area {
   id: string; business_id: string; location_id: string; name: string; colour: string;
