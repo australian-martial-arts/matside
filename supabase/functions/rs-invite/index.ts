@@ -47,6 +47,33 @@ Deno.serve(async (req) => {
   let redirectTo: string | undefined;
   try { if (body.redirect_to) redirectTo = new URL(body.redirect_to).toString(); } catch { /* ignore bad URL */ }
 
+  const { data: biz } = await admin.from("rs_businesses").select("name").eq("id", member.business_id).maybeSingle();
+  const { data: phoneRow } = await admin.from("rs_member_private").select("phone").eq("member_id", memberId).maybeSingle();
+  const useGhl = !!(Deno.env.get("GHL_TOKEN") && Deno.env.get("GHL_LOCATION_ID"));
+
+  if (useGhl) {
+    // Make a sign-in link ourselves and send it through GoHighLevel (email and text)
+    let link: string | undefined;
+    let existing = false;
+    const inv = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo, data: { display_name: member.display_name } } });
+    if (inv.error) {
+      if (!/already|registered|exists/i.test(inv.error.message)) return json({ error: inv.error.message }, 400);
+      existing = true;
+      const ml = await admin.auth.admin.generateLink({ type: "magiclink", email, options: { redirectTo } });
+      if (ml.error) return json({ error: ml.error.message }, 400);
+      link = ml.data.properties?.action_link;
+    } else link = inv.data.properties?.action_link;
+    if (!link) return json({ error: "Could not create the invite link" }, 500);
+    const title = `You're invited to ${biz?.name || "Matside"}`;
+    const body = `Hi ${member.display_name.split(" ")[0]},\n\n${biz?.name || "Your employer"} uses Matside for rosters, clocking in and leave. Tap the button to ${existing ? "sign in" : "set up your account"}. The link works once and expires in 24 hours.\n\nOnce you're in, set a password under Account and add Matside to your home screen.`;
+    const rows = [{ business_id: member.business_id, member_id: memberId, channel: "email", to_name: member.display_name, to_address: email, subject: `${title} · ${biz?.name || "Matside"}`, body, link }];
+    if (phoneRow?.phone) rows.push({ business_id: member.business_id, member_id: memberId, channel: "sms", to_name: member.display_name, to_address: phoneRow.phone,
+      subject: null as unknown as string, body: `${biz?.name || "Matside"}: you're invited to Matside for rosters and clocking in. Check your email (${email}) for your sign-in link.`, link: null as unknown as string });
+    const { error: qe } = await admin.from("rs_outbox").insert(rows);
+    if (qe) return json({ error: qe.message }, 500);
+    return json({ status: existing ? "existing_account" : "invited", via: "ghl" });
+  }
+
   const { error } = await admin.auth.admin.inviteUserByEmail(email, {
     redirectTo,
     data: { display_name: member.display_name },

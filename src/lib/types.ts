@@ -34,6 +34,7 @@ export interface Area {
 export interface Member {
   id: string; business_id: string; user_id: string | null; display_name: string; role: Exclude<Role, 'super_admin'>;
   employment_type: string; job_title: string | null; can_see_pay: boolean; status: 'invited' | 'active' | 'archived';
+  classification?: string | null;
 }
 export interface MemberPrivate {
   member_id: string; email: string | null; phone: string | null; dob: string | null;

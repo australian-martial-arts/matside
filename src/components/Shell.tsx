@@ -1,13 +1,20 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
 import { useApp } from '@/lib/app';
-import { supabase } from '@/lib/supabase';
+import { supabase, basePath } from '@/lib/supabase';
 import { ROLE_LABEL } from '@/lib/types';
 import { Loading } from './ui';
+import {
+  IBadge, ICalendar, IChart, IChat, IClock, IDoc, IDollar, IHome, IInbox, IMegaphone, IPeople, IPlane, IRoster,
+  ISettings, IStar, ISwap, ITeam, IToday, ITrend,
+} from './Icons';
 
-type NavItem = { href: string; label: string; short: string; show: boolean; group: 'manage' | 'me'; mobile?: number };
+type Icon = ComponentType<SVGProps<SVGSVGElement>>;
+type NavItem = { href: string; label: string; icon: Icon; show: boolean; group: 'manage' | 'me'; count?: number };
+
+export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || '?';
 
 /** Wraps every signed-in page: auth guard, business switcher and navigation. */
 export function Shell({ children, need }: { children: ReactNode; need?: 'manager' | 'admin' | 'office' }) {
@@ -15,6 +22,7 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
   const router = useRouter();
   const path = usePathname();
   const [unread, setUnread] = useState(0);
+  const [pending, setPending] = useState(0);
 
   useEffect(() => {
     if (!app.ready) return;
@@ -28,36 +36,56 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
       .eq('member_id', app.me.id).is('read_at', null)
       .then(({ count }) => setUnread(count || 0));
   }, [app.me, path]);
+  useEffect(() => {
+    if (!app.isManager || !app.business) return;
+    Promise.all([
+      supabase.from('rs_leave_requests').select('id', { count: 'exact', head: true }).eq('business_id', app.business.id).eq('status', 'pending'),
+      supabase.from('rs_shift_requests').select('id', { count: 'exact', head: true }).eq('business_id', app.business.id).eq('status', 'awaiting_manager'),
+    ]).then(([a, b]) => setPending((a.count || 0) + (b.count || 0)));
+  }, [app.isManager, app.business, path]);
 
   if (!app.ready || !app.session || !app.business) return <Loading />;
 
   const office = app.isManager || app.role === 'advisor';
   const allowed = need === 'admin' ? app.isAdmin : need === 'manager' ? app.isManager : need === 'office' ? office : true;
-
   const staffish = !!app.me && app.role !== 'advisor';
+
   const all: NavItem[] = [
-    { href: '/today/', label: 'Today', short: 'Today', show: app.isManager, group: 'manage', mobile: 1 },
-    { href: '/roster/', label: 'Roster', short: 'Roster', show: office, group: 'manage', mobile: 2 },
-    { href: '/timesheets/', label: 'Timesheets', short: 'Hours', show: office, group: 'manage' },
-    { href: '/requests/', label: 'Requests', short: 'Requests', show: app.isManager, group: 'manage', mobile: 3 },
-    { href: '/reports/', label: 'Reports', short: 'Reports', show: office, group: 'manage' },
-    { href: '/forecast/', label: 'Forecast', short: 'Forecast', show: app.isManager, group: 'manage' },
-    { href: '/people/', label: 'People', short: 'People', show: app.isManager || app.role === 'advisor', group: 'manage' },
-    { href: '/qualifications/', label: 'Qualifications', short: 'Quals', show: app.isManager, group: 'manage' },
-    { href: '/pay-rules/', label: 'Pay rules', short: 'Pay', show: app.isAdmin, group: 'manage' },
-    { href: '/settings/', label: 'Settings', short: 'Settings', show: app.isAdmin || app.role === 'location_manager', group: 'manage' },
-    { href: '/me/', label: 'Home', short: 'Me', show: staffish, group: 'me', mobile: 5 },
-    { href: '/shifts/', label: 'Shifts and swaps', short: 'Shifts', show: staffish, group: 'me', mobile: app.isManager ? undefined : 6 },
-    { href: '/leave/', label: 'Leave and availability', short: 'Leave', show: staffish, group: 'me', mobile: app.isManager ? undefined : 7 },
-    { href: '/feed/', label: 'Newsfeed', short: 'Feed', show: true, group: 'me', mobile: 4 },
-    { href: '/messages/', label: 'Messages', short: 'Chat', show: !!app.me, group: 'me', mobile: app.isManager ? undefined : 8 },
-    { href: '/tasks/', label: 'Tasks', short: 'Tasks', show: true, group: 'me' },
-    { href: '/documents/', label: 'Documents', short: 'Docs', show: true, group: 'me' },
+    { href: '/today/', label: 'Today', icon: IToday, show: app.isManager, group: 'manage' },
+    { href: '/roster/', label: 'Roster', icon: IRoster, show: office, group: 'manage' },
+    { href: '/timesheets/', label: 'Timesheets', icon: IClock, show: office, group: 'manage' },
+    { href: '/requests/', label: 'Requests', icon: IInbox, show: app.isManager, group: 'manage', count: pending },
+    { href: '/reports/', label: 'Reports', icon: IChart, show: office, group: 'manage' },
+    { href: '/forecast/', label: 'Forecast', icon: ITrend, show: app.isManager, group: 'manage' },
+    { href: '/people/', label: 'People', icon: IPeople, show: app.isManager || app.role === 'advisor', group: 'manage' },
+    { href: '/qualifications/', label: 'Qualifications', icon: IBadge, show: app.isManager, group: 'manage' },
+    { href: '/pay-rules/', label: 'Pay rules', icon: IDollar, show: app.isAdmin, group: 'manage' },
+    { href: '/settings/', label: 'Settings', icon: ISettings, show: app.isAdmin || app.role === 'location_manager', group: 'manage' },
+    { href: '/me/', label: 'Home', icon: IHome, show: staffish, group: 'me', count: unread },
+    { href: '/schedule/', label: 'Schedule', icon: ICalendar, show: true, group: 'me' },
+    { href: '/shifts/', label: 'Shifts and swaps', icon: ISwap, show: staffish, group: 'me' },
+    { href: '/my-timesheets/', label: 'My timesheets', icon: IClock, show: staffish, group: 'me' },
+    { href: '/leave/', label: 'Leave and availability', icon: IPlane, show: staffish, group: 'me' },
+    { href: '/team/', label: 'Team', icon: ITeam, show: true, group: 'me' },
+    { href: '/feed/', label: 'Newsfeed', icon: IMegaphone, show: true, group: 'me' },
+    { href: '/messages/', label: 'Messages', icon: IChat, show: !!app.me, group: 'me' },
+    { href: '/tasks/', label: 'Tasks', icon: IStar, show: true, group: 'me' },
+    { href: '/documents/', label: 'Documents', icon: IDoc, show: true, group: 'me' },
   ];
   const nav = all.filter((n) => n.show);
 
+  // Phone tab bar: four tabs, like the staff app people already know
+  const tabs: { href: string; label: string; icon: Icon; match: string[]; badge?: boolean }[] = [
+    { href: staffish ? '/me/' : '/today/', label: 'Home', icon: IHome, match: ['/me', '/today', '/shifts', '/leave', '/tasks', '/documents', '/onboarding', '/account', '/requests'], badge: unread > 0 || pending > 0 },
+    { href: '/team/', label: 'Team', icon: ITeam, match: ['/team', '/feed', '/messages', '/people'] },
+    { href: office ? '/roster/' : '/schedule/', label: 'Schedule', icon: ICalendar, match: ['/schedule', '/roster'] },
+    { href: staffish ? '/my-timesheets/' : '/timesheets/', label: 'Timesheets', icon: IClock, match: ['/my-timesheets', '/timesheets'] },
+  ];
+
   const active = (href: string) => path === href || path === href.slice(0, -1);
+  const tabActive = (m: string[]) => m.some((x) => path === x || path.startsWith(x + '/'));
   const signOut = async () => { await supabase.auth.signOut(); router.replace('/login/'); };
+  const name = app.me?.display_name || app.session.user.email || '';
 
   const bizPicker = app.businesses.length > 1 && (
     <select value={app.business.id} onChange={(e) => app.setBusinessId(e.target.value)} aria-label="Business">
@@ -68,49 +96,59 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand"><span className="brand-mark" />Matside</div>
-        <div className="biz" style={{ padding: '0 4px 10px' }}>
-          {bizPicker || <div style={{ color: '#fff', fontWeight: 600, padding: '0 4px' }}>{app.business.name}</div>}
-        </div>
+        <div className="brand"><img src={`${basePath}/icon-192.png`} alt="" />Matside</div>
+        <div className="biz">{bizPicker || <div className="biz-name">{app.business.name}</div>}</div>
         {(['manage', 'me'] as const).map((g) => {
           const items = nav.filter((n) => n.group === g);
           if (!items.length) return null;
           return (
-            <div key={g} style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 10 }}>
-              {nav.some((n) => n.group === 'manage') && <div style={{ fontSize: 11, color: '#6b7280', padding: '6px 10px 2px', fontWeight: 600 }}>{g === 'manage' ? 'Manage' : 'My work'}</div>}
+            <div key={g} className="nav-group">
+              {nav.some((n) => n.group === 'manage') && <div className="nav-group-title">{g === 'manage' ? 'Manage' : 'My work'}</div>}
               {items.map((n) => (
                 <Link key={n.href} href={n.href} className={`nav ${active(n.href) ? 'active' : ''}`}>
+                  <n.icon />
                   <span>{n.label}</span>
-                  {n.href === '/me/' && unread > 0 && <span className="badge accent">{unread}</span>}
+                  {!!n.count && <span className="count">{n.count}</span>}
                 </Link>
               ))}
             </div>
           );
         })}
         <div className="foot">
-          <div>{app.me?.display_name || app.session.user.email}</div>
-          <div>{app.role ? ROLE_LABEL[app.role] : ''}</div>
-          <Link href="/account/" style={{ color: '#c4c7cf' }}>Account</Link>
-          <button className="sm" onClick={signOut}>Sign out</button>
+          <div className="who"><span className="avatar">{initials(name)}</span><div><div>{name}</div><div className="role small">{app.role ? ROLE_LABEL[app.role] : ''}</div></div></div>
+          <div className="links"><Link href="/account/" className="btn sm">Account</Link><button className="sm" onClick={signOut}>Sign out</button></div>
         </div>
       </aside>
       <main className="main">
         <div className="topbar">
-          <div className="brand" style={{ color: 'var(--ink)', padding: 0 }}><span className="brand-mark" />{app.business.name}</div>
-          <div className="row">
-            {bizPicker}
-            <Link href="/account/" className="btn sm">Account</Link>
-          </div>
+          <Link href="/account/" className="avatar" aria-label="Account">{initials(name)}</Link>
+          <div className="biz-title">{bizPicker || app.business.name}</div>
         </div>
         {allowed ? children : <div className="card">You don&apos;t have access to this page.</div>}
       </main>
-      <nav className="bottom-nav">
-        {nav.filter((n) => n.mobile).sort((a, b) => a.mobile! - b.mobile!).slice(0, 5).map((n) => (
-          <Link key={n.href} href={n.href} className={active(n.href) ? 'active' : ''}>
-            {n.short}{n.href === '/me/' && unread > 0 ? ` (${unread})` : ''}
+      <nav className="bottom-nav" aria-label="Main">
+        {tabs.map((t) => (
+          <Link key={t.label} href={t.href} className={tabActive(t.match) ? 'active' : ''}>
+            <t.icon />{t.label}
+            {t.badge && <span className="dot-badge" />}
           </Link>
         ))}
       </nav>
+    </div>
+  );
+}
+
+/** A page title with an optional back button and action, as on the phone app. */
+export function PageHead({ title, back, action }: { title: ReactNode; back?: string; action?: ReactNode }) {
+  return (
+    <div className="page-head">
+      <div className="row" style={{ gap: 10 }}>
+        {back && <Link href={back} className="btn icon" aria-label="Back" style={{ width: 40, height: 40, padding: 0 }}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 6-6 6 6 6" /></svg>
+        </Link>}
+        <h1>{title}</h1>
+      </div>
+      {action && <div className="row">{action}</div>}
     </div>
   );
 }

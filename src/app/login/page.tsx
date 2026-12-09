@@ -48,7 +48,7 @@ export default function Login() {
   return (
     <div className="auth">
       <form className="card stack" onSubmit={submit}>
-        <div className="brand"><span className="brand-mark" />Matside</div>
+        <div className="brand"><img src={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/icon-192.png`} alt="" />Matside</div>
         <h2 style={{ margin: 0 }}>{titles[mode]}</h2>
         <Field label="Email"><input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         {(mode === 'signin' || mode === 'signup') && (

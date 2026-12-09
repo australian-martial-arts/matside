@@ -12,7 +12,7 @@ type Draft = {
   id?: string; display_name: string; email: string; phone: string; role: Member['role']; employment_type: string;
   job_title: string; base_rate: string; can_see_pay: boolean; locations: string[]; areas: string[];
   emergency_name: string; emergency_phone: string; dob: string; status: Member['status'];
-  pay_template_id: string; junior_override: boolean;
+  pay_template_id: string; junior_override: boolean; payroll_id: string; classification: string;
 };
 
 export default function PeoplePage() {
@@ -40,7 +40,7 @@ function People() {
   const openNew = () => setDraft({
     display_name: '', email: '', phone: '', role: 'employee', employment_type: 'casual', job_title: 'Instructor', base_rate: '',
     can_see_pay: false, locations: app.managedLocationIds.length === 1 ? [...app.managedLocationIds] : [], areas: [],
-    emergency_name: '', emergency_phone: '', dob: '', status: 'invited', pay_template_id: '', junior_override: false,
+    emergency_name: '', emergency_phone: '', dob: '', status: 'invited', pay_template_id: '', junior_override: false, payroll_id: '', classification: 'Level 2',
   });
   const openEdit = (m: Member) => {
     const p = app.privates[m.id];
@@ -50,6 +50,7 @@ function People() {
       locations: app.memberLocations[m.id] || [], areas: app.memberAreas[m.id] || [],
       emergency_name: p?.emergency_name || '', emergency_phone: p?.emergency_phone || '', dob: p?.dob || '', status: m.status,
       pay_template_id: app.payInfo[m.id]?.pay_template_id || '', junior_override: !!app.payInfo[m.id]?.junior_override,
+      payroll_id: app.payInfo[m.id]?.payroll_id || '', classification: m.classification || '',
     });
   };
 
@@ -76,6 +77,7 @@ function People() {
       const memberRow = {
         business_id: biz, display_name: draft.display_name.trim(), role: draft.role, employment_type: draft.employment_type,
         job_title: draft.job_title.trim() || null, can_see_pay: app.isAdmin ? draft.can_see_pay : false,
+        classification: draft.classification.trim() || null,
       };
       let id = draft.id;
       if (id) {
@@ -94,9 +96,9 @@ function People() {
         ? await supabase.from('rs_member_private').update(priv).eq('member_id', id)
         : await supabase.from('rs_member_private').insert(priv);
       if (pe) throw /duplicate/i.test(pe.message) ? new Error('Someone in this business already has that email address') : pe;
-      if (app.canSeePay && (draft.base_rate !== '' || draft.pay_template_id || draft.junior_override || app.payInfo[id])) {
+      if (app.canSeePay && (draft.base_rate !== '' || draft.pay_template_id || draft.junior_override || draft.payroll_id || app.payInfo[id])) {
         const { error } = await supabase.from('rs_member_pay').upsert({ member_id: id, business_id: biz, base_rate: Number(draft.base_rate) || 0,
-          pay_template_id: draft.pay_template_id || null, junior_override: draft.junior_override, updated_at: new Date().toISOString() });
+          pay_template_id: draft.pay_template_id || null, junior_override: draft.junior_override, payroll_id: draft.payroll_id.trim() || null, updated_at: new Date().toISOString() });
         if (error) throw error;
       }
       // Locations and areas I manage: replace with the selection; leave others alone
@@ -154,7 +156,7 @@ function People() {
                 <tr key={m.id} className="click" onClick={() => openEdit(m)}>
                   <td><strong>{m.display_name}</strong><div className="muted small">{[m.job_title, app.privates[m.id]?.email].filter(Boolean).join(' · ')}</div></td>
                   <td>{ROLE_LABEL[m.role as Role]}</td>
-                  <td>{EMPLOYMENT_LABEL[m.employment_type]}</td>
+                  <td>{EMPLOYMENT_LABEL[m.employment_type]}{m.classification ? <div className="muted small">{m.classification}</div> : null}</td>
                   <td className="small">{(app.memberLocations[m.id] || []).map(locName).join(', ') || <span className="muted">All</span>}</td>
                   {app.canSeePay && <td className="right">{app.pay[m.id] != null ? fmtMoney(app.pay[m.id]) : '—'}</td>}
                   <td>{m.status === 'active' && m.user_id ? <span className="badge ok">Active</span>
@@ -208,6 +210,8 @@ function People() {
                   </select>
                 </Field>
               )}
+              <Field label="Award level" hint="For example Level 2"><input value={draft.classification} onChange={(e) => setDraft({ ...draft, classification: e.target.value })} /></Field>
+              {app.canSeePay && <Field label="MYOB card ID" hint="Employee card ID in MYOB, used in the timesheet export"><input value={draft.payroll_id} onChange={(e) => setDraft({ ...draft, payroll_id: e.target.value })} /></Field>}
               <Field label="Date of birth" hint="Used for junior rates"><input type="date" value={draft.dob} onChange={(e) => setDraft({ ...draft, dob: e.target.value })} /></Field>
             </div>
             {app.canSeePay && draft.dob && (() => {

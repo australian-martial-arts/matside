@@ -8,6 +8,7 @@ import { addDays, fmtDay, fmtHours, fmtMoney, fmtTime, localDate, localTime, pai
 import type { Shift, Timesheet } from '@/lib/types';
 import type { PayResult } from '@/lib/pay';
 import { PayBreakdown } from '@/components/PayBreakdown';
+import { myobTimesheetFile } from '@/lib/myob';
 
 const VARIANCE_OK_MIN = 10;
 
@@ -174,6 +175,27 @@ function Timesheets() {
     URL.revokeObjectURL(a.href);
   };
 
+  const managerClockOut = async (id: string) => {
+    const { error } = await supabase.rpc('rs_manager_clock_out', { p_timesheet: id });
+    if (error) return app.toast(errMsg(error), 'error');
+    app.toast('Clocked out'); setEditing(null); load();
+  };
+
+  const exportMyob = () => {
+    const src = rows.filter((r) => r.clock_out && r.status === 'approved' && r.pay);
+    if (!src.length) return app.toast('No approved timesheets with pay rates in this period', 'error');
+    const missing = [...new Set(src.filter((r) => !app.payInfo[r.member_id]?.payroll_id).map((r) => name(r.member_id)))];
+    const map = (((biz.settings || {}) as Record<string, unknown>).myob_categories || {}) as Record<string, string>;
+    const txt = myobTimesheetFile(src.map((r) => ({ name: name(r.member_id), cardId: app.payInfo[r.member_id]?.payroll_id || null, clockIn: r.clock_in, pay: r.pay!, notes: r.notes })), tz, map);
+    const blob = new Blob([txt], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `myob-timesheets-${start}-to-${addDays(start, len - 1)}.txt`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    app.toast(missing.length ? `Exported. No MYOB card ID for: ${missing.join(', ')} (MYOB will match them by name).` : 'Exported for MYOB. Import it under Import and export data, Timesheets.');
+  };
+
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const staffOptions = app.members.filter((m) => m.status !== 'archived' && m.role !== 'advisor');
 
@@ -184,8 +206,9 @@ function Timesheets() {
         <div className="row">
           {app.isManager && <button onClick={() => openEdit()}>Add timesheet</button>}
           <button onClick={() => exportCsv(false)}>Export all (CSV)</button>
+          {app.canSeePay && <button className="primary" onClick={exportMyob} title="Tab-separated file for MYOB's timesheet import">Export to MYOB</button>}
           {app.canSeePay && <button onClick={exportPayLines} title="One line per pay item, ready to map to earnings rates in Xero, MYOB or Employment Hero">Export pay lines</button>}
-          <button className="primary" onClick={() => exportCsv(true)}>Export approved for payroll</button>
+          <button onClick={() => exportCsv(true)}>Export approved (CSV)</button>
         </div>
       </div>
 
@@ -247,7 +270,9 @@ function Timesheets() {
                   <td className="right">{fmtHours(r.hours)}</td>
                   {app.canSeePay && <td className="right">{fmtMoney(r.cost)}</td>}
                   <td>{r.flags.map((f) => <span key={f} className="badge warn" style={{ marginRight: 4 }}>{f}</span>)}</td>
-                  <td><StatusBadge s={r.status} />{r.auto_approved && r.status === 'approved' && <div className="muted small">Auto</div>}{r.source === 'kiosk' && <div className="muted small">Kiosk</div>}</td>
+                  <td>{r.status === 'open' && canEdit(r) && app.isManager
+                    ? <button className="go sm" onClick={(e) => { e.stopPropagation(); managerClockOut(r.id); }}>Clock out</button>
+                    : <StatusBadge s={r.status} />}{r.auto_approved && r.status === 'approved' && <div className="muted small">Auto</div>}{r.source === 'kiosk' && <div className="muted small">Kiosk</div>}</td>
                 </tr>
               ))}
             </tbody>
@@ -258,6 +283,7 @@ function Timesheets() {
       {editing && (
         <Modal title={editing.id ? `Timesheet: ${name(editing.member_id!)}` : 'Add timesheet'} onClose={() => setEditing(null)}
           footer={<>
+            {editing.id && editing.status === 'open' && <button className="go" onClick={() => managerClockOut(editing.id!)}>Clock out now</button>}
             {editing.id && editing.status !== 'approved' && editing.clock_out && <button onClick={() => { setStatus([editing.id!], 'approved'); setEditing(null); }}>Approve</button>}
             {editing.id && editing.status === 'approved' && <button onClick={() => { setStatus([editing.id!], 'pending'); setEditing(null); }}>Unapprove</button>}
             {editing.id && editing.status === 'pending' && <button className="danger" onClick={() => { setStatus([editing.id!], 'rejected'); setEditing(null); }}>Reject</button>}

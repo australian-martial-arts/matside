@@ -7,6 +7,7 @@ import { supabase, errMsg, appUrl } from '@/lib/supabase';
 import { TIMEZONES } from '@/lib/time';
 import type { Area, LeaveType, Location } from '@/lib/types';
 import { EMPLOYMENT_LABEL } from '@/lib/types';
+import { MYOB_DEFAULTS } from '@/lib/myob';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const COLOURS = ['#b4232a', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#db2777', '#64748b'];
@@ -60,6 +61,13 @@ function Settings() {
     const { error } = await supabase.from('rs_webhooks').insert({ business_id: biz.id, url: url.trim() });
     if (error) app.toast(/check/i.test(error.message) ? 'The URL must start with https://' : errMsg(error), 'error'); else loadHooks();
   };
+  const [outbox, setOutbox] = useState<{ id: string; channel: string; to_name: string | null; subject: string | null; body: string; status: string; error: string | null; created_at: string }[]>([]);
+  useEffect(() => { if (app.isAdmin) supabase.from('rs_outbox').select('id, channel, to_name, subject, body, status, error, created_at').eq('business_id', biz.id).order('created_at', { ascending: false }).limit(15).then(({ data }) => setOutbox(data || [])); }, [biz.id, app.isAdmin]);
+  const myobMap = (settings.myob_categories || {}) as Record<string, string>;
+  const tpl = app.templates.find((t) => t.is_default);
+  const myobKeys: [string, string][] = [['ordinary', 'Ordinary hours'], ['ph', 'Public holiday'], ['ot1', 'Overtime, first hours'], ['ot2', 'Overtime, after that'], ['min', 'Minimum engagement top-up'],
+    ...((tpl?.rules?.penalties || []) as { id: string; name: string }[]).map((p) => [p.id, p.name] as [string, string]),
+    ...((tpl?.rules?.allowances || []) as { id: string; name: string }[]).map((a) => [`allow-${a.id}`, a.name] as [string, string])];
   const num = (k: string, d: string) => String(settings[k] ?? d);
 
   useEffect(() => {
@@ -202,6 +210,35 @@ function Settings() {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {app.isAdmin && (
+          <div className="card">
+            <h2>MYOB payroll</h2>
+            <p className="muted small">Timesheets export as a file for MYOB&apos;s timesheet import. Each pay item needs to match the name of a payroll category in MYOB, and each person&apos;s MYOB card ID can be set on their profile.</p>
+            <table className="t"><thead><tr><th>Matside pay item</th><th>MYOB payroll category</th></tr></thead>
+              <tbody>{myobKeys.map(([k, label]) => (
+                <tr key={k}><td>{label}</td><td><input defaultValue={myobMap[k] || MYOB_DEFAULTS[k] || label} onBlur={(e) => setSetting('myob_categories', { ...myobMap, [k]: e.target.value.trim() })} /></td></tr>
+              ))}</tbody></table>
+          </div>
+        )}
+
+        {app.isAdmin && (
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <h2 style={{ margin: 0 }}>Email and text messages</h2>
+              <label className="check small"><input type="checkbox" checked={settings.deliver_messages !== 'false'} onChange={(e) => setSetting('deliver_messages', e.target.checked ? 'true' : 'false')} />Send through GoHighLevel</label>
+            </div>
+            <p className="muted small">Notifications are also sent by email and text through your GoHighLevel account, using each person&apos;s preferences. Staff choose what they get under Account.</p>
+            {outbox.length === 0 ? <p className="muted small">Nothing sent yet.</p> : (
+              <div className="table-wrap"><table className="t"><thead><tr><th>When</th><th>To</th><th>Type</th><th>Message</th><th>Status</th></tr></thead>
+                <tbody>{outbox.map((o) => (
+                  <tr key={o.id}><td className="nowrap small">{new Date(o.created_at).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</td><td>{o.to_name}</td><td>{o.channel === 'sms' ? 'Text' : 'Email'}</td>
+                    <td className="small" style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.subject || o.body}</td>
+                    <td><span className={`badge ${o.status === 'sent' ? 'ok' : o.status === 'failed' ? 'bad' : o.status === 'test' ? 'info' : 'warn'}`} title={o.error || ''}>{o.status}</span></td></tr>
+                ))}</tbody></table></div>
+            )}
           </div>
         )}
 

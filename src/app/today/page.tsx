@@ -95,7 +95,9 @@ function Today() {
                     <span className="dot" style={{ background: area(t.area_id)?.colour || '#94a3b8' }} />
                     <div className="grow"><strong>{name(t.member_id)}</strong><div className="muted small">In at {fmtTime(t.clock_in, tz)} · {area(t.area_id)?.name || 'Unscheduled'}</div></div>
                     {breaks.has(t.id) ? <span className="badge warn">On break</span> : <span className="badge ok">Working</span>}
-                    {s?.until_required && <button className="sm" onClick={() => endNow(s.id)}>End now</button>}
+                    {s?.until_required
+                      ? <button className="sm" onClick={() => endNow(s.id)}>End shift</button>
+                      : <button className="sm go" onClick={async () => { const { error } = await supabase.rpc('rs_manager_clock_out', { p_timesheet: t.id }); if (error) app.toast(errMsg(error), 'error'); else { app.toast('Clocked out'); load(); } }}>Clock out</button>}
                   </div>
                 );
               })}</div>

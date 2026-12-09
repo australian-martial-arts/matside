@@ -54,7 +54,7 @@ export default function Setup() {
   return (
     <div className="auth">
       <form className="card stack" onSubmit={create} style={{ maxWidth: 460 }}>
-        <div className="brand"><span className="brand-mark" />Matside</div>
+        <div className="brand"><img src={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/icon-192.png`} alt="" />Matside</div>
         {app.businesses.length === 0 && (
           <div className="alert info">
             If you were invited by your manager, you should see their business here. If not, ask them to check the

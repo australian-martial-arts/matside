@@ -6,7 +6,7 @@ import { fmtHours, fmtMoney } from '@/lib/time';
 export function PayBreakdown({ pay, compact }: { pay: PayResult; compact?: boolean }) {
   if (!pay.lines.length) return <div className="muted small">{pay.notes[0] || 'No pay worked out yet.'}</div>;
   return (
-    <div style={{ background: '#fafbfc', border: '1px solid var(--line)', borderRadius: 6, padding: compact ? 8 : 12 }}>
+    <div style={{ background: 'var(--bg-2)', border: '1px solid var(--line-2)', borderRadius: 12, padding: compact ? 8 : 12 }}>
       {!compact && <h3 style={{ marginBottom: 6 }}>How this pay was worked out</h3>}
       <table className="t" style={{ fontSize: 12 }}>
         <tbody>

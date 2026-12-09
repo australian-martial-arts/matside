@@ -7,7 +7,7 @@ import { payFor, payForWeek, type PayResult, type PayRules, type WorkBlock } fro
 import { startOfWeek, localDate } from './time';
 
 export interface PayTemplate { id: string; business_id: string; name: string; description: string | null; rules: Partial<PayRules>; is_default: boolean }
-export interface PayInfo { base_rate: number; pay_template_id: string | null; junior_override: boolean }
+export interface PayInfo { base_rate: number; pay_template_id: string | null; junior_override: boolean; payroll_id?: string | null }
 
 interface AppState {
   ready: boolean;
@@ -117,7 +117,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       supabase.from('rs_areas').select('*').eq('business_id', b).order('sort_order').order('name'),
       supabase.from('rs_members').select('*').eq('business_id', b).order('display_name'),
       supabase.from('rs_member_private').select('*').eq('business_id', b),
-      supabase.from('rs_member_pay').select('member_id, base_rate, pay_template_id, junior_override').eq('business_id', b),
+      supabase.from('rs_member_pay').select('member_id, base_rate, pay_template_id, junior_override, payroll_id').eq('business_id', b),
       supabase.from('rs_member_locations').select('member_id, location_id'),
       supabase.from('rs_member_areas').select('member_id, area_id'),
       supabase.from('rs_pay_templates').select('*').eq('business_id', b).order('name'),
@@ -133,9 +133,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setMembers(mem);
     const ids = new Set(mem.map((x) => x.id));
     setPrivates(Object.fromEntries(((p.data || []) as MemberPrivate[]).map((x) => [x.member_id, x])));
-    const prRows = (pr.data || []) as { member_id: string; base_rate: number; pay_template_id: string | null; junior_override: boolean }[];
+    const prRows = (pr.data || []) as { member_id: string; base_rate: number; pay_template_id: string | null; junior_override: boolean; payroll_id: string | null }[];
     setPay(Object.fromEntries(prRows.map((x) => [x.member_id, Number(x.base_rate)])));
-    setPayInfo(Object.fromEntries(prRows.map((x) => [x.member_id, { base_rate: Number(x.base_rate), pay_template_id: x.pay_template_id, junior_override: x.junior_override }])));
+    setPayInfo(Object.fromEntries(prRows.map((x) => [x.member_id, { base_rate: Number(x.base_rate), pay_template_id: x.pay_template_id, junior_override: x.junior_override, payroll_id: x.payroll_id }])));
     const mlm: Record<string, string[]> = {};
     for (const r of (ml.data || []) as { member_id: string; location_id: string }[]) if (ids.has(r.member_id)) (mlm[r.member_id] ||= []).push(r.location_id);
     const mam: Record<string, string[]> = {};

@@ -43,6 +43,13 @@ function Messages() {
     }
   }, [biz.id]);
   useEffect(() => { loadChannels(); }, [loadChannels]);
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const c = sp.get('c'), dm = sp.get('dm');
+    if (c) setActive(c);
+    else if (dm) supabase.rpc('rs_start_direct', { p_other: dm }).then(({ data }) => { if (data) { setActive(data as string); loadChannels(); } });
+    else if (sp.get('new')) setNewChat({ mode: 'direct', name: '', picks: [] });
+  }, [loadChannels]);
 
   const loadMsgs = useCallback(async (cid: string) => {
     const { data } = await supabase.from('rs_messages').select('*').eq('channel_id', cid).order('created_at', { ascending: false }).limit(200);
@@ -145,7 +152,7 @@ function Messages() {
                 return (
                   <div key={m.id} style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '78%' }}>
                     {!mine && activeCh.kind !== 'direct' && <div className="muted small">{name(m.author_id)}</div>}
-                    <div style={{ background: mine ? 'var(--accent)' : 'var(--line-2)', color: mine ? '#fff' : 'var(--ink)', padding: '8px 12px', borderRadius: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.body}</div>
+                    <div style={{ background: mine ? 'var(--accent)' : 'var(--panel-2)', color: mine ? '#fff' : 'var(--ink)', padding: '8px 12px', borderRadius: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.body}</div>
                     <div className="muted" style={{ fontSize: 10, textAlign: mine ? 'right' : 'left' }}>{fmtDateTime(m.created_at, biz.timezone)}</div>
                   </div>
                 );

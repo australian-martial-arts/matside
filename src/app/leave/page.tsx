@@ -39,6 +39,15 @@ function Leave() {
     setAvail((a.data || []) as Availability[]);
   }, [biz.id, me]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!me || !types.length) return;
+    if (new URLSearchParams(window.location.search).get('new') && !form) {
+      const mt = types.filter((t) => t.applies_to.includes(me.employment_type));
+      if (mt.length) setForm({ type: mt[0].id, start: addDays(today(biz.timezone), 7), end: addDays(today(biz.timezone), 7), hours: '7.6', reason: '', file: null });
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    if (window.location.hash === '#availability') document.getElementById('availability')?.scrollIntoView();
+  }, [types]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!me) return <div className="card">You need a staff profile in {biz.name} to request leave.</div>;
   const myTypes = types.filter((t) => t.applies_to.includes(me.employment_type));
@@ -134,7 +143,7 @@ function Leave() {
           )}
         </div>
 
-        <div className="card">
+        <div className="card" id="availability">
           <h2>Availability</h2>
           <p className="muted small">Tell your manager when you can't work, or when you'd prefer to. The roster warns them if they schedule you then.</p>
           {avail.length === 0 && <Empty>No availability set. You're shown as available any time.</Empty>}

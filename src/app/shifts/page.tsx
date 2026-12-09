@@ -102,7 +102,7 @@ function Shifts() {
             </div>
           )}
 
-          <div className="card">
+          <div className="card" id="open">
             <h2>Open shifts</h2>
             {open.length === 0 ? <Empty>No open shifts right now.</Empty> : (
               <div className="list">

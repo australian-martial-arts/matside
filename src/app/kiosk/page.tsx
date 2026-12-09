@@ -105,13 +105,13 @@ export default function KioskPage() {
   const tz = info.timezone;
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'];
   return (
-    <div style={{ minHeight: '100vh', background: '#15171c', color: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 20, gap: 18 }}>
+    <div style={{ minHeight: '100vh', background: 'var(--bg)', color: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 20, gap: 18 }}>
       <div style={{ textAlign: 'center' }}>
         <div style={{ color: '#9ca3af' }}>{info.business} · {info.location}</div>
         <div style={{ fontSize: 56, fontWeight: 700, fontVariantNumeric: 'tabular-nums', letterSpacing: '-.02em' }}>{fmtTime(now.toISOString(), tz)}</div>
       </div>
       <video ref={video} autoPlay playsInline muted style={{ width: 120, height: 90, borderRadius: 8, objectFit: 'cover', display: info.take_photos ? 'block' : 'none', background: '#000' }} />
-      <div style={{ background: '#fff', color: 'var(--ink)', borderRadius: 14, padding: 22, width: '100%', maxWidth: 380, minHeight: 420 }}>
+      <div style={{ background: 'var(--panel)', color: 'var(--ink)', borderRadius: 20, border: '1px solid var(--line)', padding: 22, width: '100%', maxWidth: 380, minHeight: 420 }}>
         {msg && <div className={`alert ${msg.kind}`} style={{ marginBottom: 12, fontSize: 16 }}>{msg.text}</div>}
         {who ? (
           <div className="stack" style={{ textAlign: 'center' }}>
