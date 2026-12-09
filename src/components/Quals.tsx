@@ -92,7 +92,7 @@ export function MemberQuals({ memberId, canVerify }: { memberId: string; canVeri
             <Field label="Expires"><input type="date" value={edit.expires_on || ''} onChange={(e) => setEdit({ ...edit, expires_on: e.target.value })} /></Field>
           </div>
           <Field label="Certificate (photo or PDF)"><input type="file" accept="image/*,.pdf" onChange={(e) => setEdit({ ...edit, file: e.target.files?.[0] || null })} /></Field>
-          {!canVerify && <p className="muted small">Your manager will check and verify it.</p>}
+          
         </Modal>
       )}
     </div>

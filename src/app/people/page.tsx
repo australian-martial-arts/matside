@@ -198,7 +198,7 @@ function People() {
                 </select>
               </Field>
               {app.canSeePay && (
-                <Field label="Base hourly rate (AUD)" hint="Adult ordinary rate. Penalties, loadings and junior rates are applied by the pay rules.">
+                <Field label="Base hourly rate (AUD)">
                   <input type="number" min={0} step="0.01" value={draft.base_rate} onChange={(e) => setDraft({ ...draft, base_rate: e.target.value })} />
                 </Field>
               )}
@@ -211,8 +211,8 @@ function People() {
                 </Field>
               )}
               <Field label="Award level" hint="For example Level 2"><input value={draft.classification} onChange={(e) => setDraft({ ...draft, classification: e.target.value })} /></Field>
-              {app.canSeePay && <Field label="MYOB card ID" hint="Employee card ID in MYOB, used in the timesheet export"><input value={draft.payroll_id} onChange={(e) => setDraft({ ...draft, payroll_id: e.target.value })} /></Field>}
-              <Field label="Date of birth" hint="Used for junior rates"><input type="date" value={draft.dob} onChange={(e) => setDraft({ ...draft, dob: e.target.value })} /></Field>
+              {app.canSeePay && <Field label="MYOB card ID"><input value={draft.payroll_id} onChange={(e) => setDraft({ ...draft, payroll_id: e.target.value })} /></Field>}
+              <Field label="Date of birth"><input type="date" value={draft.dob} onChange={(e) => setDraft({ ...draft, dob: e.target.value })} /></Field>
             </div>
             {app.canSeePay && draft.dob && (() => {
               const age = Math.floor((Date.now() - new Date(draft.dob).getTime()) / (365.25 * 864e5));
@@ -254,7 +254,7 @@ function People() {
                   const { error } = await supabase.rpc('rs_set_pin', { p_member: draft.id, p_pin: pin });
                   if (error) app.toast(errMsg(error), 'error'); else app.toast('Kiosk PIN set');
                 }}>Set kiosk PIN</button>
-                <span className="muted small">Staff can also set their own PIN under Account.</span>
+                
               </div>
             )}
             {draft.id && <div><div className="small" style={{ fontWeight: 500, color: 'var(--ink-2)', marginBottom: 6 }}>Qualifications</div><MemberQuals memberId={draft.id} canVerify={!readOnly} /></div>}

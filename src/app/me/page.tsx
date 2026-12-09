@@ -297,7 +297,7 @@ function Me() {
                 <textarea className="comment" rows={2} placeholder="Leave a comment" value={comment} onChange={(e) => setComment(e.target.value)} />
               </div>
               <div className="sheet-foot">
-                <p className="small muted" style={{ textAlign: 'center', margin: '0 0 10px' }}>Your location is checked when you start</p>
+                
                 <button className="big go" style={{ width: '100%' }} disabled={busy} onClick={startFromSheet}>{busy ? 'Checking location…' : 'Start shift'}</button>
               </div>
             </div>
@@ -355,13 +355,13 @@ function Me() {
       })()}
       {more && (
         <Modal title="Start shift" onClose={() => setMore(false)} footer={<><button onClick={() => setMore(false)}>Cancel</button><button className="go" disabled={busy || !unschedLoc} onClick={() => clockIn(unschedLoc)}>Start unscheduled shift</button></>}>
-          <p className="muted" style={{ margin: 0 }}>Not on the roster right now? You can still start a shift. Your manager will see it marked as unscheduled.</p>
+          
           <Field label="Where are you working?">
             <select value={unschedLoc} onChange={(e) => setUnschedLoc(e.target.value)}>
               {myLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
           </Field>
-          <p className="muted small" style={{ margin: 0 }}>Your location is checked when you start and end a shift.</p>
+          
         </Modal>
       )}
     </div>

@@ -21,7 +21,7 @@ export function PayBreakdown({ pay, compact }: { pay: PayResult; compact?: boole
         </tbody>
       </table>
       {pay.notes.length > 0 && <div className="muted small" style={{ marginTop: 6 }}>{pay.notes.join(' · ')}</div>}
-      <div className="muted small" style={{ marginTop: 4 }}>Gross pay before tax and super. Worked out from the pay rules set by your employer.</div>
+      <div className="muted small" style={{ marginTop: 4 }}>Before tax and super</div>
     </div>
   );
 }

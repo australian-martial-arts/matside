@@ -148,7 +148,7 @@ function PayRulesEditor() {
               <h2 style={{ margin: 0 }}>Penalty rates</h2>
               <button className="sm" onClick={() => set({ penalties: [...rules.penalties, { id: `p${Date.now()}`, name: 'New penalty', days: [1, 2, 3, 4, 5], from: '19:00', to: '24:00', multiplier: 1.1, applies_to: [...TYPES] }] })}>Add penalty</button>
             </div>
-            <p className="muted small">Where penalties overlap, the highest one applies. Times use the business time zone.</p>
+            
             {rules.penalties.map((p, i) => (
               <div key={p.id} style={{ borderTop: '1px solid var(--line-2)', padding: '10px 0' }} className="stack">
                 <div className="row">
@@ -187,7 +187,7 @@ function PayRulesEditor() {
 
           <div className="card stack">
             <h2 style={{ margin: 0 }}>Junior rates and minimum engagement</h2>
-            <p className="muted small" style={{ margin: 0 }}>Percent of the adult rate by age. Staff without a date of birth are paid the adult rate.</p>
+            
             <div className="row">
               {rules.junior.map((j, i) => (
                 <label key={i} className="field" style={{ width: 92 }}>Age {j.max_age} and under

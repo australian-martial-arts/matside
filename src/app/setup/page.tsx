@@ -67,7 +67,7 @@ export default function Setup() {
         <Field label="Time zone">
           <select value={tz} onChange={(e) => setTz(e.target.value)}>{TIMEZONES.map((t) => <option key={t}>{t}</option>)}</select>
         </Field>
-        <Field label="First location" hint="You can add more locations later"><input value={loc} onChange={(e) => setLoc(e.target.value)} placeholder="e.g. Marrickville" /></Field>
+        <Field label="First location"><input value={loc} onChange={(e) => setLoc(e.target.value)} placeholder="e.g. Marrickville" /></Field>
         {loc.trim() && (
           <Field label="Starter areas">
             <select value={starter} onChange={(e) => setStarter(e.target.value)}>

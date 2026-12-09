@@ -77,7 +77,7 @@ function MyTimesheets() {
             {open.notes && <div className="item"><span className="muted" style={{ width: 90 }}>Notes</span>{open.notes}</div>}
           </div>
           {pay.get(open.id) && <PayBreakdown pay={pay.get(open.id)!} />}
-          {open.status !== 'approved' && <p className="muted small" style={{ margin: 0 }}>Something wrong? Ask your manager to fix it. Changes are recorded with a reason.</p>}
+          
         </Modal>
       )}
     </div>

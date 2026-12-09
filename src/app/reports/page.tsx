@@ -259,7 +259,7 @@ function Reports() {
             <p className="muted small" style={{ marginTop: 10 }}>{leaveInPeriod.length} approved leave request{leaveInPeriod.length === 1 ? '' : 's'} overlap this period ({fmtHours(leaveInPeriod.reduce((h, l) => h + Number(l.hours), 0))} hours).</p>
           </div>
           <div className="card flush table-wrap">
-            <div style={{ padding: '12px 14px' }}><h2 style={{ margin: 0 }}>Bradford Factor</h2><p className="muted small" style={{ margin: '4px 0 0' }}>Personal leave over the last 52 weeks: spells × spells × days. Frequent short absences score higher than one long one. Use it to start a conversation, not as a verdict.</p></div>
+            <div style={{ padding: '12px 14px' }}><h2 style={{ margin: 0 }}>Bradford Factor</h2><p className="muted small" style={{ margin: '4px 0 0' }}>Personal leave, last 52 weeks</p></div>
             {brad.length === 0 ? <Empty>No personal leave in the last year.</Empty> : (
               <table className="t"><thead><tr><th>Staff</th><th className="right">Spells</th><th className="right">Days</th><th className="right">Score</th></tr></thead>
                 <tbody>{brad.map((b) => <tr key={b.m.id}><td>{b.m.display_name}</td><td className="right">{b.spells}</td><td className="right">{b.days}</td><td className="right" style={{ fontWeight: 650, color: b.score >= 200 ? 'var(--bad)' : b.score >= 50 ? 'var(--warn)' : undefined }}>{b.score}</td></tr>)}</tbody>
@@ -272,7 +272,7 @@ function Reports() {
       {tab === 'hr' && (
         <div className="grid2" style={{ alignItems: 'start' }}>
           <div className="card flush table-wrap">
-            <div style={{ padding: '12px 14px' }}><h2 style={{ margin: 0 }}>Onboarding progress</h2><p className="muted small" style={{ margin: '4px 0 0' }}>Signed in, mobile, emergency contact, kiosk PIN, required documents read, pay rate set.</p></div>
+            <div style={{ padding: '12px 14px' }}><h2 style={{ margin: 0 }}>Onboarding progress</h2></div>
             <table className="t"><tbody>{onboarding.map((o) => (
               <tr key={o.m.id}><td>{o.m.display_name}</td><td style={{ width: 160 }}><Bar value={o.done} max={o.total} label={`${o.done}/${o.total}`} /></td></tr>
             ))}</tbody></table>

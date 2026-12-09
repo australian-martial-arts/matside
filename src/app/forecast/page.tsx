@@ -148,7 +148,6 @@ function Forecast() {
           <button className="primary" onClick={generate}>Build roster from forecast</button>
         </div>
       </div>
-      <p className="muted small">Forecasts use the average of the same weekday and half hour over the previous four weeks. Adjust a day up or down for events, school holidays or weather. Sales can be anything that drives demand, such as class bookings or trial sign-ups.</p>
       {holidays.length > 0 && <div className="alert info" style={{ marginBottom: 10 }}>Public holiday this week: {holidays.map((d) => `${app.holidays.get(d)} (${fmtDay(d, 'EEE')})`).join(', ')}. Consider adjusting the forecast for that day.</div>}
 
       <div className="card" style={{ marginBottom: 12 }}>
@@ -187,7 +186,6 @@ function Forecast() {
           </table>
         </div>
       )}
-      <p className="muted small" style={{ marginTop: 10 }}>After building, review the new open shifts on the <Link href="/roster/">roster</Link> and publish them.</p>
 
       {importing && (
         <Modal title="Import sales" onClose={() => setImporting(null)} footer={<><button onClick={() => setImporting(null)}>Cancel</button><button className="primary" onClick={doImport} disabled={busy}>{busy ? 'Importing…' : 'Import'}</button></>}>

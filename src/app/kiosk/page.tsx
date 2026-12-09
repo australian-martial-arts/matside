@@ -96,7 +96,7 @@ export default function KioskPage() {
   if (!token) return (
     <div className="auth"><div className="card stack" style={{ maxWidth: 440 }}>
       <h2>Kiosk not set up</h2>
-      <p className="muted">A manager can create a kiosk link in Settings, under Kiosks, and open it on this tablet.</p>
+      <p className="muted">Open a kiosk link from Settings.</p>
     </div></div>
   );
   if (err) return <div className="auth"><div className="card"><h2>Kiosk unavailable</h2><p>{err}</p></div></div>;

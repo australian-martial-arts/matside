@@ -71,14 +71,14 @@ function AccountInner() {
       <div className="grid2" style={{ alignItems: 'start' }}>
         <form className="card stack" onSubmit={savePw}>
           <h2>Password</h2>
-          <p className="muted">Signed in as {app.session?.user.email}. Set a password so you can sign in without an email link.</p>
+          <p className="muted">Signed in as {app.session?.user.email}</p>
           <Field label="New password"><input type="password" minLength={8} required autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
           <div><button className="primary" disabled={busy}>Save password</button></div>
         </form>
         {app.me && (
           <form className="card stack" onSubmit={savePin}>
             <h2>Kiosk PIN</h2>
-            <p className="muted">Use this PIN to clock in on the shared tablet at work.</p>
+            
             <Field label="New PIN (4 to 6 digits)"><input inputMode="numeric" pattern="[0-9]{4,6}" required value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></Field>
             <div><button className="primary">Save PIN</button></div>
           </form>
@@ -97,7 +97,7 @@ function AccountInner() {
         <div className="card" style={{ marginTop: 12 }}>
           <h2>Notifications</h2>
           <PushSettings />
-          <p className="muted" style={{ marginTop: 12 }}>You always see notifications in the app and as push notifications. Choose what also comes by email and text message.</p>
+          <div style={{ height: 12 }} />
           <div className="row" style={{ gap: 18, marginBottom: 8 }}>
             <label className="check"><input type="checkbox" checked={prefs.email_on} onChange={(e) => savePrefs({ ...prefs, email_on: e.target.checked })} />Email{app.privates[app.me.id]?.email ? ` (${app.privates[app.me.id]?.email})` : ''}</label>
             <label className="check"><input type="checkbox" checked={prefs.sms_on} onChange={(e) => savePrefs({ ...prefs, sms_on: e.target.checked })} />Text message{app.privates[app.me.id]?.phone ? ` (${app.privates[app.me.id]?.phone})` : ' (add your mobile above)'}</label>
@@ -115,7 +115,7 @@ function AccountInner() {
       {app.me && (
         <div className="card stack" style={{ marginTop: 12 }}>
           <h2 style={{ margin: 0 }}>Shifts in your calendar</h2>
-          <p className="muted" style={{ margin: 0 }}>Subscribe to your published shifts in Google Calendar, Apple Calendar or Outlook. It updates automatically. Keep the link private.</p>
+          
           {cal ? (
             <>
               <input readOnly value={cal} onFocus={(e) => e.target.select()} />
@@ -128,8 +128,7 @@ function AccountInner() {
           ) : <div><button onClick={() => getCal()}>Get my calendar link</button></div>}
         </div>
       )}
-      <div className="card" style={{ marginTop: 12 }}><h2>Festive</h2><p className="muted">Decorate your Home tab.</p><FestiveToggles /></div>
-      <div className="card" style={{ marginTop: 12 }}><h2>Appearance</h2><p className="muted" style={{ margin: 0 }}>Matside follows your phone&apos;s light or dark setting.</p></div>
+      <div className="card" style={{ marginTop: 12 }}><h2>Festive</h2><FestiveToggles /></div>
       {app.me && <div className="card" style={{ marginTop: 12 }}><h2>My qualifications</h2><MemberQuals memberId={app.me.id} canVerify={false} /></div>}
       <p className="muted small" style={{ marginTop: 16 }}>
         Need another business? <Link href="/setup/">Set up a new business</Link>.

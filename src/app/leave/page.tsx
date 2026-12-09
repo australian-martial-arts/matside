@@ -145,7 +145,6 @@ function Leave() {
 
         <div className="card" id="availability">
           <h2>Availability</h2>
-          <p className="muted small">Tell your manager when you can't work, or when you'd prefer to. The roster warns them if they schedule you then.</p>
           {avail.length === 0 && <Empty>No availability set. You're shown as available any time.</Empty>}
           {recurring.length > 0 && <h3>Every week</h3>}
           <div className="list">

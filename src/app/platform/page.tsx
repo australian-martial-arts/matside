@@ -136,7 +136,7 @@ function Platform() {
 
       {bc && (
         <Modal title="Send announcement" onClose={() => setBc(null)} footer={<><button onClick={() => setBc(null)}>Cancel</button><button className="primary" onClick={() => call('rs_platform_broadcast', { p_title: bc.title, p_body: bc.body, p_business: bc.business || null }, (n) => { setBc(null); return `Sent to ${n} people`; })}>Send</button></>}>
-          <p className="muted" style={{ margin: 0 }}>Shows on everyone&apos;s Home screen and goes out by push, email and text depending on each person&apos;s settings.</p>
+          
           <Field label="Send to"><select value={bc.business} onChange={(e) => setBc({ ...bc, business: e.target.value })}><option value="">Everyone in every business</option>{o.businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
           <Field label="Title"><input value={bc.title} onChange={(e) => setBc({ ...bc, title: e.target.value })} /></Field>
           <Field label="Message"><textarea rows={3} value={bc.body} onChange={(e) => setBc({ ...bc, body: e.target.value })} /></Field>

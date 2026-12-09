@@ -169,7 +169,6 @@ function Shifts() {
             </select>
           </Field>
           <Field label="Note (optional)"><input value={give.note} onChange={(e) => setGive({ ...give, note: e.target.value })} /></Field>
-          <p className="muted small">You keep the shift until someone accepts{app.business?.settings?.auto_approve_swaps ? '' : ' and your manager approves'}.</p>
         </Modal>
       )}
       {swap && (

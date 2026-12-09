@@ -168,7 +168,6 @@ function Settings() {
             <label className="check"><input type="checkbox" checked={settings.staff_see_team !== false && settings.staff_see_team !== 'false'} onChange={(e) => setSetting('staff_see_team', e.target.checked ? 'true' : 'false')} />Staff can see the team roster for their locations</label>
             <label className="check"><input type="checkbox" checked={settings.auto_approve_claims === 'true'} onChange={(e) => setSetting('auto_approve_claims', e.target.checked ? 'true' : 'false')} />Open shift claims are approved automatically (first eligible person gets it)</label>
             <label className="check"><input type="checkbox" checked={settings.auto_approve_swaps === 'true'} onChange={(e) => setSetting('auto_approve_swaps', e.target.checked ? 'true' : 'false')} />Swaps and giveaways between eligible staff are approved automatically</label>
-            <p className="muted small" style={{ margin: 0 }}>Eligible means assigned to the location, not already working at that time and not on leave.</p>
           </div>
         )}
 
@@ -188,7 +187,6 @@ function Settings() {
               <input className="inline" type="number" min={0} step="0.5" style={{ width: 64 }} defaultValue={num('break_after_hours', '5')} onBlur={(e) => setSetting('break_after_hours', e.target.value)} />
               <span>hours of work (0 to turn off)</span>
             </div>
-            <p className="muted small" style={{ margin: 0 }}>Timesheets that break the rule are flagged, and staff are asked about their break when they clock out.</p>
           </div>
         )}
 
@@ -216,7 +214,6 @@ function Settings() {
         {app.isAdmin && (
           <div className="card">
             <h2>MYOB payroll</h2>
-            <p className="muted small">Timesheets export as a file for MYOB&apos;s timesheet import. Each pay item needs to match the name of a payroll category in MYOB, and each person&apos;s MYOB card ID can be set on their profile.</p>
             <table className="t"><thead><tr><th>Matside pay item</th><th>MYOB payroll category</th></tr></thead>
               <tbody>{myobKeys.map(([k, label]) => (
                 <tr key={k}><td>{label}</td><td><input defaultValue={myobMap[k] || MYOB_DEFAULTS[k] || label} onBlur={(e) => setSetting('myob_categories', { ...myobMap, [k]: e.target.value.trim() })} /></td></tr>
@@ -230,7 +227,6 @@ function Settings() {
               <h2 style={{ margin: 0 }}>Email and text messages</h2>
               <label className="check small"><input type="checkbox" checked={settings.deliver_messages !== 'false'} onChange={(e) => setSetting('deliver_messages', e.target.checked ? 'true' : 'false')} />Send through GoHighLevel</label>
             </div>
-            <p className="muted small">Notifications are also sent by email and text through your GoHighLevel account, using each person&apos;s preferences. Staff choose what they get under Account.</p>
             {outbox.length === 0 ? <p className="muted small">Nothing sent yet.</p> : (
               <div className="table-wrap"><table className="t"><thead><tr><th>When</th><th>To</th><th>Type</th><th>Message</th><th>Status</th></tr></thead>
                 <tbody>{outbox.map((o) => (
@@ -248,7 +244,6 @@ function Settings() {
               <h2 style={{ margin: 0 }}>Kiosks</h2>
               <button onClick={() => setNewKiosk({ location_id: myLocs[0]?.id || '', name: '' })} disabled={!myLocs.length}>Add kiosk</button>
             </div>
-            <p className="muted small">A kiosk is a shared tablet at a location where staff clock in with their PIN. No one needs to be signed in on it.</p>
             {kiosks.length === 0 && <div className="muted small">No kiosks yet.</div>}
             <div className="list">
               {kiosks.map((k) => (
@@ -275,7 +270,6 @@ function Settings() {
                 <button onClick={() => setQt({ name: '', expires: true, required_area_ids: [], remind_days: 30 })}>Add qualification</button>
               </div>
             </div>
-            <p className="muted small">Mark a qualification as required for an area and staff without a current one are blocked from claiming those shifts and flagged on the roster.</p>
             <div className="list">
               {qts.map((q) => (
                 <div key={q.id} className="item" style={{ opacity: q.archived ? 0.5 : 1 }}>
@@ -310,7 +304,6 @@ function Settings() {
             <h2 style={{ margin: 0 }}>Locations and areas</h2>
             {app.isAdmin && <button onClick={() => setLoc({ geofence_m: null })}>Add location</button>}
           </div>
-          <p className="muted small">Areas are the parts of a location you roster, such as front desk, class groups or private lessons.</p>
           {myLocs.length === 0 && <div className="empty">No locations yet.</div>}
           {myLocs.map((l) => (
             <div key={l.id} style={{ borderTop: '1px solid var(--line-2)', padding: '12px 0', opacity: l.archived ? 0.55 : 1 }}>
@@ -347,7 +340,7 @@ function Settings() {
           <Field label="Name"><input value={loc.name || ''} onChange={(e) => setLoc({ ...loc, name: e.target.value })} placeholder="e.g. Marrickville" /></Field>
           <Field label="Address"><input value={loc.address || ''} onChange={(e) => setLoc({ ...loc, address: e.target.value })} /></Field>
           <h3 style={{ marginTop: 6 }}>Clock-in geofence</h3>
-          <p className="muted small" style={{ marginTop: -6 }}>Staff can only clock in or out within this distance. Stand at the location and tap &quot;Use my current location&quot;.</p>
+          
           <div className="grid2">
             <Field label="Latitude"><input type="number" step="0.000001" value={loc.lat ?? ''} onChange={(e) => setLoc({ ...loc, lat: e.target.value === '' ? null : Number(e.target.value) })} /></Field>
             <Field label="Longitude"><input type="number" step="0.000001" value={loc.lng ?? ''} onChange={(e) => setLoc({ ...loc, lng: e.target.value === '' ? null : Number(e.target.value) })} /></Field>
@@ -382,7 +375,6 @@ function Settings() {
               <div className="alert ok">Kiosk created. Open this link on the tablet. It is shown only once, so copy it now.</div>
               <input readOnly value={newKiosk.link} onFocus={(e) => e.target.select()} />
               <button onClick={() => { navigator.clipboard.writeText(newKiosk.link!); app.toast('Link copied'); }}>Copy link</button>
-              <p className="muted small">Tip: add it to the tablet&apos;s home screen and turn on guided access or screen pinning so staff can&apos;t leave the kiosk.</p>
             </>
           ) : (
             <>
@@ -399,7 +391,7 @@ function Settings() {
             <button onClick={() => setLt(null)}>Cancel</button><button className="primary" onClick={saveLt}>Save</button></>}>
           <Field label="Name"><input value={lt.name || ''} onChange={(e) => setLt({ ...lt, name: e.target.value })} /></Field>
           <label className="check"><input type="checkbox" checked={lt.paid ?? true} onChange={(e) => setLt({ ...lt, paid: e.target.checked })} />Paid (uses a balance)</label>
-          <Field label="Hours accrued per 38 hours worked" hint="Annual leave is 2.92 (4 weeks a year), personal leave 1.46 (10 days). Set 0 for no accrual.">
+          <Field label="Hours accrued per 38 hours worked" hint="Annual leave 2.92, personal leave 1.46">
             <input type="number" step="0.01" min={0} value={((Number(lt.accrues_per_hour) || 0) * 38).toFixed(2)} onChange={(e) => setLt({ ...lt, accrues_per_hour: Number(e.target.value) / 38 })} />
           </Field>
           <div>

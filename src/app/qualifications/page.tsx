@@ -54,7 +54,6 @@ function Qualifications() {
               ))}
             </tbody>
           </table>
-          <p className="muted small" style={{ padding: '8px 12px', margin: 0 }}>* Required to work in some areas. Staff without it can&apos;t claim those shifts, and the roster warns you.</p>
         </div>
       )}
       {open && (

@@ -539,7 +539,6 @@ function ShiftEditor({ editing, setEditing, onSave, onDelete, onEndNow, onOffer,
       <Field label="Notes"><textarea rows={2} value={editing.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Shown to the staff member" /></Field>
       {cost !== null && <div className="muted small">Estimated cost with pay rules: {fmtMoney(cost)}</div>}
       {warnings.length > 0 && <div className="alert warn"><strong>Check before saving</strong><ul>{warnings.map((w) => <li key={w}>{w}</li>)}</ul></div>}
-      {editing.published && <div className="muted small">This shift is published. Changes reach staff when you publish again.</div>}
     </Modal>
   );
 }
