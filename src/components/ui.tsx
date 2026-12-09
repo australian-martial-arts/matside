@@ -46,3 +46,9 @@ export function StatusBadge({ s }: { s: 'open' | 'pending' | 'approved' | 'rejec
   const m = { open: ['info', 'Clocked in'], pending: ['warn', 'Pending'], approved: ['ok', 'Approved'], rejected: ['bad', 'Rejected'] }[s];
   return <span className={`badge ${m[0]}`}>{m[1]}</span>;
 }
+
+export function LeaveBadge({ s }: { s: 'pending' | 'approved' | 'declined' | 'cancelled' }) {
+  const m = { pending: ['warn', 'Pending'], approved: ['ok', 'Approved'], declined: ['bad', 'Declined'], cancelled: ['', 'Cancelled'] }[s];
+  return <span className={`badge ${m[0]}`}>{m[1]}</span>;
+}
+

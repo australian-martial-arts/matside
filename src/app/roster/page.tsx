@@ -5,8 +5,8 @@ import { Field, Modal, Stat } from '@/components/ui';
 import { useApp } from '@/lib/app';
 import { supabase, errMsg } from '@/lib/supabase';
 import { addDays, fmtDay, fmtHours, fmtMoney, fmtTime, localDate, localTime, paidHours, range, startOfWeek, today, zoned } from '@/lib/time';
-import { shiftCost, shiftWarnings } from '@/lib/roster';
-import type { Area, Shift } from '@/lib/types';
+import { blocksFor, shiftCost, shiftWarnings } from '@/lib/roster';
+import type { Area, Availability, LeaveRequest, Shift } from '@/lib/types';
 
 type GroupBy = 'area' | 'staff';
 type Editing = {
@@ -31,6 +31,9 @@ function Roster() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [leave, setLeave] = useState<LeaveRequest[]>([]);
+  const [avail, setAvail] = useState<Availability[]>([]);
+  const [leaveNames, setLeaveNames] = useState<Record<string, string>>({});
 
   const dates = useMemo(() => range(start, days), [start, days]);
   const fromIso = zoned(start, '00:00', tz);
@@ -59,7 +62,15 @@ function Roster() {
     if (error) app.toast(errMsg(error), 'error');
     setShifts((data || []) as Shift[]);
     setLoading(false);
-  }, [biz.id, fromIso, toIso, app]);
+    const [l, a, t] = await Promise.all([
+      supabase.from('rs_leave_requests').select('*').eq('business_id', biz.id).eq('status', 'approved').lte('start_date', addDays(start, days)).gte('end_date', addDays(start, -1)),
+      supabase.from('rs_availability').select('*').eq('business_id', biz.id),
+      supabase.from('rs_leave_types').select('id, name').eq('business_id', biz.id),
+    ]);
+    setLeave((l.data || []) as LeaveRequest[]);
+    setAvail((a.data || []) as Availability[]);
+    setLeaveNames(Object.fromEntries((t.data || []).map((x: { id: string; name: string }) => [x.id, x.name.toLowerCase()])));
+  }, [biz.id, fromIso, toIso, app, start, days]);
   useEffect(() => { load(); }, [load]);
 
   const inRange = shifts.filter((s) => s.start_at >= fromIso && s.start_at < toIso && (!locFilter || s.location_id === locFilter));
@@ -75,9 +86,10 @@ function Roster() {
     !locFilter || (app.memberLocations[m.id] || []).includes(locFilter) || !(app.memberLocations[m.id] || []).length
     || inRange.some((s) => s.member_id === m.id)));
 
+  const blocks = (memberId: string | null, date: string) => (memberId ? blocksFor(memberId, date, tz, leave, avail, leaveNames) : []);
   const warningsFor = (s: Shift) => shiftWarnings(s, shifts, {
     member: app.members.find((m) => m.id === s.member_id), memberLocationIds: s.member_id ? app.memberLocations[s.member_id] : [],
-    weekStartIso, weekEndIso, locationId: s.location_id,
+    weekStartIso, weekEndIso, locationId: s.location_id, blocks: blocks(s.member_id, localDate(s.start_at, tz)),
   });
 
   // ---------- editing ----------
@@ -123,6 +135,17 @@ function Roster() {
     const { error } = await supabase.from('rs_shifts').delete().eq('id', editing.id);
     if (error) return app.toast(errMsg(error), 'error');
     setEditing(null); load();
+  };
+  const offer = async () => {
+    if (!editing?.id) return;
+    const s = shifts.find((x) => x.id === editing.id);
+    if (!s) return;
+    const candidates = app.members.filter((m) => m.status === 'active' && m.user_id && m.role !== 'advisor'
+      && (!(app.memberLocations[m.id] || []).length || app.memberLocations[m.id].includes(s.location_id)));
+    if (!confirm(`Offer this shift to eligible staff at this location? The first to accept gets it.`)) return;
+    const { data, error } = await supabase.rpc('rs_offer_shift', { p_shift: s.id, p_members: candidates.map((m) => m.id) });
+    if (error) return app.toast(errMsg(error), 'error');
+    app.toast(`Offered to ${data} staff member${data === 1 ? '' : 's'}`); setEditing(null); load();
   };
   const endNow = async () => {
     if (!editing?.id) return;
@@ -218,6 +241,9 @@ function Roster() {
         onDragOver={(e) => { if (editable) { e.preventDefault(); setDropKey(k); } }}
         onDragLeave={() => setDropKey((x) => (x === k ? null : x))}
         onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (id) onDrop(id, date, target); }}>
+        {target.member_id && blocks(target.member_id, date).map((b, i) => (
+          <div key={i} className="small" style={{ background: b.kind === 'leave' ? 'var(--warn-soft)' : 'var(--line-2)', color: b.kind === 'leave' ? 'var(--warn)' : 'var(--ink-2)', borderRadius: 4, padding: '2px 6px', fontSize: 11 }}>{b.label}</div>
+        ))}
         {list.map((s) => shiftCard(s, showArea))}
         {editable && <div className="add">+ Add</div>}
       </div>
@@ -319,8 +345,9 @@ function Roster() {
         <ShiftEditor editing={editing} setEditing={setEditing} onSave={save} onDelete={remove} onEndNow={endNow} busy={busy}
           warnings={shiftWarnings({ id: editing.id, member_id: editing.member_id, area_id: editing.area_id, break_minutes: editing.break_minutes || 0, until_required: editing.until_required, ...toTimes(editing) }, shifts, {
             member: app.members.find((m) => m.id === editing.member_id), memberLocationIds: editing.member_id ? app.memberLocations[editing.member_id] : [],
-            weekStartIso, weekEndIso, locationId: areaById(editing.area_id)?.location_id,
+            weekStartIso, weekEndIso, locationId: areaById(editing.area_id)?.location_id, blocks: blocks(editing.member_id, editing.date),
           })}
+          onOffer={offer}
           areas={editableAreas.length ? app.areas.filter((a) => !a.archived && canEditArea(a.id)) : []}
           cost={app.canSeePay && editing.member_id ? shiftCost({ member_id: editing.member_id, break_minutes: editing.break_minutes || 0, ...toTimes(editing) }, app.pay) : null}
         />
@@ -329,8 +356,8 @@ function Roster() {
   );
 }
 
-function ShiftEditor({ editing, setEditing, onSave, onDelete, onEndNow, busy, warnings, areas, cost }: {
-  editing: Editing; setEditing: (e: Editing | null) => void; onSave: () => void; onDelete: () => void; onEndNow: () => void;
+function ShiftEditor({ editing, setEditing, onSave, onDelete, onEndNow, onOffer, busy, warnings, areas, cost }: {
+  editing: Editing; setEditing: (e: Editing | null) => void; onSave: () => void; onDelete: () => void; onEndNow: () => void; onOffer: () => void;
   busy: boolean; warnings: string[]; areas: Area[]; cost: number | null;
 }) {
   const app = useApp();
@@ -346,6 +373,7 @@ function ShiftEditor({ editing, setEditing, onSave, onDelete, onEndNow, busy, wa
       footer={<>
         {editing.id && <button className="danger" onClick={onDelete} style={{ marginRight: 'auto' }}>Delete</button>}
         {editing.id && editing.until_required && editing.inProgress && <button onClick={onEndNow}>End shift now</button>}
+        {editing.id && !editing.member_id && <button onClick={onOffer}>Offer to staff</button>}
         <button onClick={() => setEditing(null)}>Cancel</button>
         <button className="primary" onClick={onSave} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </>}>

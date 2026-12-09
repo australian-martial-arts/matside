@@ -20,6 +20,7 @@ export const EMPLOYMENT_LABEL: Record<string, string> = {
 export interface Business {
   id: string; name: string; abn: string | null; timezone: string;
   week_start: number; pay_period: 'weekly' | 'fortnightly' | 'monthly';
+  settings: Record<string, unknown>;
 }
 export interface Location {
   id: string; business_id: string; name: string; address: string | null; timezone: string | null;
@@ -52,3 +53,27 @@ export interface Timesheet {
 export interface Notification {
   id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string;
 }
+
+export interface Availability {
+  id: string; business_id: string; member_id: string; kind: 'unavailable' | 'preferred';
+  weekday: number | null; on_date: string | null; start_time: string | null; end_time: string | null; note: string | null;
+}
+export interface LeaveType {
+  id: string; business_id: string; name: string; paid: boolean; accrues_per_hour: number; applies_to: string[];
+  requires_document: boolean; allow_negative: boolean; archived: boolean; sort_order: number;
+}
+export interface LeaveRequest {
+  id: string; business_id: string; member_id: string; leave_type_id: string; start_date: string; end_date: string;
+  hours: number; reason: string | null; document_path: string | null; status: 'pending' | 'approved' | 'declined' | 'cancelled';
+  decision_note: string | null; created_at: string;
+}
+export interface ShiftRequest {
+  id: string; business_id: string; shift_id: string; kind: 'claim' | 'offer' | 'giveaway' | 'swap';
+  from_member: string | null; to_member: string | null; swap_shift_id: string | null;
+  status: 'awaiting_colleague' | 'awaiting_manager' | 'approved' | 'declined' | 'cancelled' | 'expired'; note: string | null; created_at: string;
+}
+export interface Post {
+  id: string; business_id: string; author_id: string | null; body: string; location_id: string | null; area_id: string | null;
+  audience_role: 'managers' | 'staff' | null; requires_ack: boolean; pinned: boolean; created_at: string;
+}
+export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

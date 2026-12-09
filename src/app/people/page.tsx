@@ -1,11 +1,11 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Shell } from '@/components/Shell';
 import { Empty, Field, Modal } from '@/components/ui';
 import { useApp } from '@/lib/app';
 import { supabase, appUrl, errMsg } from '@/lib/supabase';
 import { fmtMoney } from '@/lib/time';
-import { EMPLOYMENT_LABEL, ROLE_LABEL, type Member, type Role } from '@/lib/types';
+import { EMPLOYMENT_LABEL, ROLE_LABEL, type LeaveType, type Member, type Role } from '@/lib/types';
 
 type Draft = {
   id?: string; display_name: string; email: string; phone: string; role: Member['role']; employment_type: string;
@@ -223,6 +223,7 @@ function People() {
                 </div>
               </div>
             )}
+            {draft.id && <LeaveBalances memberId={draft.id} employmentType={draft.employment_type} />}
             <div className="grid2">
               <Field label="Emergency contact"><input value={draft.emergency_name} onChange={(e) => setDraft({ ...draft, emergency_name: e.target.value })} /></Field>
               <Field label="Emergency phone"><input type="tel" value={draft.emergency_phone} onChange={(e) => setDraft({ ...draft, emergency_phone: e.target.value })} /></Field>
@@ -231,5 +232,40 @@ function People() {
         </Modal>
       )}
     </>
+  );
+}
+
+function LeaveBalances({ memberId, employmentType }: { memberId: string; employmentType: string }) {
+  const app = useApp();
+  const [types, setTypes] = useState<LeaveType[]>([]);
+  const [bal, setBal] = useState<Record<string, string>>({});
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    Promise.all([
+      supabase.from('rs_leave_types').select('*').eq('business_id', app.business!.id).eq('paid', true).eq('archived', false).order('sort_order'),
+      supabase.from('rs_leave_balances').select('leave_type_id, hours').eq('member_id', memberId),
+    ]).then(([t, b]) => {
+      setTypes(((t.data || []) as LeaveType[]).filter((x) => x.applies_to.includes(employmentType)));
+      setBal(Object.fromEntries((b.data || []).map((x: { leave_type_id: string; hours: number }) => [x.leave_type_id, String(Math.round(Number(x.hours) * 100) / 100)])));
+    });
+  }, [memberId, employmentType, app.business]);
+  if (!types.length) return null;
+  const save = async () => {
+    const rows = types.map((t) => ({ member_id: memberId, leave_type_id: t.id, business_id: app.business!.id, hours: Number(bal[t.id] || 0), updated_at: new Date().toISOString() }));
+    const { error } = await supabase.from('rs_leave_balances').upsert(rows);
+    if (error) app.toast(errMsg(error), 'error'); else { app.toast('Leave balances saved'); setDirty(false); }
+  };
+  return (
+    <div>
+      <div className="small" style={{ fontWeight: 500, color: 'var(--ink-2)', marginBottom: 6 }}>Leave balances (hours)</div>
+      <div className="row" style={{ alignItems: 'flex-end' }}>
+        {types.map((t) => (
+          <label key={t.id} className="field" style={{ width: 150 }}>{t.name}
+            <input type="number" step="0.01" value={bal[t.id] ?? '0'} onChange={(e) => { setBal({ ...bal, [t.id]: e.target.value }); setDirty(true); }} />
+          </label>
+        ))}
+        {dirty && <button type="button" onClick={save}>Save balances</button>}
+      </div>
+    </div>
   );
 }
