@@ -342,7 +342,7 @@ function Roster() {
           {x.published_at && x.has_unpublished_changes && <span className="tag draft">Changed</span>}
           {w.length > 0 && <span className="tag warn">{w.length} warning{w.length > 1 ? 's' : ''}</span>}
           {!x.member_id && <span className="tag open">Open</span>}
-          {locked && <span className="tag lock">Locked</span>}
+          {locked && <span className="tag lock" title="This shift has finished">Locked</span>}
         </div>
       </div>
     );

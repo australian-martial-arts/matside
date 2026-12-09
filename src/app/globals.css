@@ -485,7 +485,7 @@ select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0
 .dweek-grid { display: grid; overflow: auto; max-height: calc(100vh - 290px); min-height: 360px; align-content: start; }
 .dday-hd { position: sticky; top: 0; z-index: 2; background: var(--panel); padding: 12px 12px 10px; font-weight: 700; font-size: 15px; border-bottom: 1px solid var(--line-2); border-left: 1px solid var(--line-2); color: var(--ink-2); text-align: left; border-radius: 0; border-top: 0; border-right: 0; min-height: 0; }
 .dday-hd.today { color: var(--accent-strong); box-shadow: inset 0 -3px 0 var(--accent); }
-.dday { padding: 8px; display: flex; flex-direction: column; gap: 7px; border-left: 1px solid var(--line-2); min-height: 300px; cursor: pointer; }
+.dday { padding: 8px; display: flex; flex-direction: column; flex-wrap: nowrap; gap: 7px; align-self: start; height: auto; min-width: 0; border-left: 1px solid var(--line-2); min-height: 300px; cursor: pointer; }
 .dday.today { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .dday.drop { background: var(--accent-soft); }
 .dday .add { opacity: 0; text-align: center; font-size: 12.5px; color: var(--ink-3); padding: 6px; border: 1.5px dashed var(--line); border-radius: 10px; }
@@ -503,7 +503,7 @@ select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0
 .lg.unav { background: var(--accent-soft); border-color: var(--accent-soft); }
 
 /* Shift cards, Deputy-style: pale green when published */
-.dshift { --card: color-mix(in srgb, var(--go) 22%, var(--panel)); text-align: left; width: 100%; display: block; background: var(--card); border: 1.5px solid color-mix(in srgb, var(--go) 70%, transparent); border-radius: 10px; padding: 7px 9px 7px 11px; color: var(--ink); font-size: 13px; line-height: 1.35; cursor: pointer; position: relative; min-height: 0; font-weight: 400; box-shadow: inset 4px 0 0 var(--c, var(--go)); }
+.dshift { --card: color-mix(in srgb, var(--go) 22%, var(--panel)); text-align: left; width: 100%; display: block; background: var(--card); border: 1.5px solid color-mix(in srgb, var(--go) 70%, transparent); border-radius: 10px; padding: 7px 9px 7px 11px; color: var(--ink); font-size: 13px; line-height: 1.35; cursor: pointer; position: relative; min-height: 0; flex: none; font-weight: 400; box-shadow: inset 4px 0 0 var(--c, var(--go)); }
 .dshift:hover { filter: brightness(1.04); }
 .dshift .tm { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
 .dshift .who { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -572,3 +572,8 @@ select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0
   .sched-bar .date-nav .date-nav-label { flex: 1; min-width: 0; }
   .roster-toolbar .loc-pill { flex: 1 1 100%; max-width: none; }
 }
+
+/* Past shifts: quieter, with a small lock instead of a loud tag */
+.dshift.locked { opacity: .62; }
+.dshift .tag.lock { background: transparent; color: var(--ink-3); padding: 0; font-weight: 700; }
+.dweek-grid { grid-auto-rows: auto; }
