@@ -25,6 +25,13 @@ function AccountInner() {
     setBusy(false);
     if (error) app.toast(errMsg(error), 'error'); else { setPw(''); app.toast('Password saved'); }
   };
+  const [pin, setPin] = useState('');
+  const savePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!app.me) return;
+    const { error } = await supabase.rpc('rs_set_pin', { p_member: app.me.id, p_pin: pin });
+    if (error) app.toast(errMsg(error), 'error'); else { setPin(''); app.toast('Kiosk PIN saved'); }
+  };
   const saveDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!app.me) return;
@@ -43,6 +50,14 @@ function AccountInner() {
           <Field label="New password"><input type="password" minLength={8} required autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
           <div><button className="primary" disabled={busy}>Save password</button></div>
         </form>
+        {app.me && (
+          <form className="card stack" onSubmit={savePin}>
+            <h2>Kiosk PIN</h2>
+            <p className="muted">Use this PIN to clock in on the shared tablet at work.</p>
+            <Field label="New PIN (4 to 6 digits)"><input inputMode="numeric" pattern="[0-9]{4,6}" required value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></Field>
+            <div><button className="primary">Save PIN</button></div>
+          </form>
+        )}
         {app.me && (
           <form className="card stack" onSubmit={saveDetails}>
             <h2>My details</h2>

@@ -241,6 +241,17 @@ function People() {
                 </div>
               </div>
             )}
+            {draft.id && canManage(editingMember!) && (
+              <div className="row">
+                <button type="button" onClick={async () => {
+                  const pin = prompt(`New kiosk PIN for ${draft.display_name} (4 to 6 digits)`);
+                  if (!pin) return;
+                  const { error } = await supabase.rpc('rs_set_pin', { p_member: draft.id, p_pin: pin });
+                  if (error) app.toast(errMsg(error), 'error'); else app.toast('Kiosk PIN set');
+                }}>Set kiosk PIN</button>
+                <span className="muted small">Staff can also set their own PIN under Account.</span>
+              </div>
+            )}
             {draft.id && <LeaveBalances memberId={draft.id} employmentType={draft.employment_type} />}
             <div className="grid2">
               <Field label="Emergency contact"><input value={draft.emergency_name} onChange={(e) => setDraft({ ...draft, emergency_name: e.target.value })} /></Field>

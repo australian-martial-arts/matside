@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Shell } from '@/components/Shell';
 import { Field, Modal } from '@/components/ui';
 import { useApp } from '@/lib/app';
-import { supabase, errMsg } from '@/lib/supabase';
+import { supabase, errMsg, appUrl } from '@/lib/supabase';
 import { TIMEZONES } from '@/lib/time';
 import type { Area, LeaveType, Location } from '@/lib/types';
 import { EMPLOYMENT_LABEL } from '@/lib/types';
@@ -25,6 +25,22 @@ function Settings() {
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [lt, setLt] = useState<Partial<LeaveType> | null>(null);
   const settings = (biz.settings || {}) as Record<string, unknown>;
+  const [kiosks, setKiosks] = useState<{ id: string; name: string; location_id: string; take_photos: boolean; last_seen: string | null; revoked: boolean }[]>([]);
+  const [newKiosk, setNewKiosk] = useState<{ location_id: string; name: string; link?: string } | null>(null);
+  const loadKiosks = () => supabase.from('rs_kiosk_devices').select('id, name, location_id, take_photos, last_seen, revoked').eq('business_id', biz.id).order('created_at')
+    .then(({ data }) => setKiosks((data || []) as typeof kiosks));
+  useEffect(() => { loadKiosks(); }, [biz.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const createKiosk = async () => {
+    if (!newKiosk?.location_id) return;
+    const { data, error } = await supabase.rpc('rs_create_kiosk', { p_location: newKiosk.location_id, p_name: newKiosk.name });
+    if (error) return app.toast(errMsg(error), 'error');
+    setNewKiosk({ ...newKiosk, link: appUrl(`/kiosk/?t=${data}`) }); loadKiosks();
+  };
+  const updKiosk = async (id: string, patch: Record<string, unknown>) => {
+    const { error } = await supabase.from('rs_kiosk_devices').update(patch).eq('id', id);
+    if (error) app.toast(errMsg(error), 'error'); else loadKiosks();
+  };
+  const num = (k: string, d: string) => String(settings[k] ?? d);
 
   useEffect(() => {
     supabase.from('rs_leave_types').select('*').eq('business_id', biz.id).order('sort_order').then(({ data }) => setLeaveTypes((data || []) as LeaveType[]));
@@ -129,6 +145,47 @@ function Settings() {
         )}
 
         {app.isAdmin && (
+          <div className="card stack">
+            <h2 style={{ margin: 0 }}>Attendance</h2>
+            <label className="check"><input type="checkbox" checked={settings.auto_approve_timesheets === 'true'} onChange={(e) => setSetting('auto_approve_timesheets', e.target.checked ? 'true' : 'false')} />
+              Auto-approve timesheets that match the roster within
+              <input className="inline" type="number" min={0} max={60} style={{ width: 64 }} defaultValue={num('auto_approve_tolerance', '10')} onBlur={(e) => setSetting('auto_approve_tolerance', e.target.value)} /> minutes</label>
+            <label className="check"><input type="checkbox" checked={settings.late_alerts !== 'false'} onChange={(e) => setSetting('late_alerts', e.target.checked ? 'true' : 'false')} />
+              Alert managers when someone hasn&apos;t clocked in
+              <input className="inline" type="number" min={1} max={120} style={{ width: 64 }} defaultValue={num('late_alert_min', '10')} onBlur={(e) => setSetting('late_alert_min', e.target.value)} /> minutes after their start</label>
+            <div className="row">
+              <span>Break rule: at least</span>
+              <input className="inline" type="number" min={0} style={{ width: 64 }} defaultValue={num('break_min_minutes', '30')} onBlur={(e) => setSetting('break_min_minutes', e.target.value)} />
+              <span>minutes of break after</span>
+              <input className="inline" type="number" min={0} step="0.5" style={{ width: 64 }} defaultValue={num('break_after_hours', '5')} onBlur={(e) => setSetting('break_after_hours', e.target.value)} />
+              <span>hours of work (0 to turn off)</span>
+            </div>
+            <p className="muted small" style={{ margin: 0 }}>Timesheets that break the rule are flagged, and staff are asked about their break when they clock out.</p>
+          </div>
+        )}
+
+        {(app.isAdmin || app.role === 'location_manager') && (
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <h2 style={{ margin: 0 }}>Kiosks</h2>
+              <button onClick={() => setNewKiosk({ location_id: myLocs[0]?.id || '', name: '' })} disabled={!myLocs.length}>Add kiosk</button>
+            </div>
+            <p className="muted small">A kiosk is a shared tablet at a location where staff clock in with their PIN. No one needs to be signed in on it.</p>
+            {kiosks.length === 0 && <div className="muted small">No kiosks yet.</div>}
+            <div className="list">
+              {kiosks.map((k) => (
+                <div key={k.id} className="item" style={{ opacity: k.revoked ? 0.5 : 1 }}>
+                  <div className="grow"><strong>{k.name}</strong>
+                    <div className="muted small">{app.locations.find((l) => l.id === k.location_id)?.name} · {k.last_seen ? `last used ${new Date(k.last_seen).toLocaleString('en-AU')}` : 'not used yet'}</div></div>
+                  <label className="check small"><input type="checkbox" checked={k.take_photos} onChange={(e) => updKiosk(k.id, { take_photos: e.target.checked })} />Photos</label>
+                  <button className="sm" onClick={() => updKiosk(k.id, { revoked: !k.revoked })}>{k.revoked ? 'Turn on' : 'Turn off'}</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {app.isAdmin && (
           <div className="card">
             <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
               <h2 style={{ margin: 0 }}>Leave types</h2>
@@ -197,6 +254,24 @@ function Settings() {
             </Field>
             <div style={{ alignSelf: 'end' }}><button type="button" onClick={hereNow} disabled={locating}>{locating ? 'Locating…' : 'Use my current location'}</button></div>
           </div>
+        </Modal>
+      )}
+
+      {newKiosk && (
+        <Modal title="Add kiosk" onClose={() => setNewKiosk(null)} footer={newKiosk.link ? <button className="primary" onClick={() => setNewKiosk(null)}>Done</button> : <><button onClick={() => setNewKiosk(null)}>Cancel</button><button className="primary" onClick={createKiosk}>Create kiosk link</button></>}>
+          {newKiosk.link ? (
+            <>
+              <div className="alert ok">Kiosk created. Open this link on the tablet. It is shown only once, so copy it now.</div>
+              <input readOnly value={newKiosk.link} onFocus={(e) => e.target.select()} />
+              <button onClick={() => { navigator.clipboard.writeText(newKiosk.link!); app.toast('Link copied'); }}>Copy link</button>
+              <p className="muted small">Tip: add it to the tablet&apos;s home screen and turn on guided access or screen pinning so staff can&apos;t leave the kiosk.</p>
+            </>
+          ) : (
+            <>
+              <Field label="Location"><select value={newKiosk.location_id} onChange={(e) => setNewKiosk({ ...newKiosk, location_id: e.target.value })}>{myLocs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
+              <Field label="Name"><input value={newKiosk.name} onChange={(e) => setNewKiosk({ ...newKiosk, name: e.target.value })} placeholder="e.g. Front desk iPad" /></Field>
+            </>
+          )}
         </Modal>
       )}
 

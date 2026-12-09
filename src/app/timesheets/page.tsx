@@ -83,7 +83,11 @@ function Timesheets() {
           if (Math.abs(varianceMin) > VARIANCE_OK_MIN) flags.push(`${varianceMin > 0 ? '+' : ''}${varianceMin} min vs roster`);
         }
       }
-      if (hours > 5 && t.break_minutes === 0 && t.clock_out) flags.push('No break');
+      const st = (biz.settings || {}) as Record<string, string>;
+      const bAfter = Number(st.break_after_hours ?? 5), bMin = Number(st.break_min_minutes ?? 30);
+      if (t.clock_out && bAfter > 0 && hours > bAfter && t.break_minutes < bMin && t.break_answer !== 'not_needed') flags.push(t.break_minutes ? 'Short break' : 'No break');
+      if (t.break_answer === 'took_unrecorded') flags.push('Says break not recorded');
+      if (t.break_answer === 'no_break') flags.push('Says no break given');
       if (hours > 12) flags.push('Long shift');
       if (t.source === 'manual') flags.push('Manual');
       const pay = payById.get(t.id);
@@ -243,7 +247,7 @@ function Timesheets() {
                   <td className="right">{fmtHours(r.hours)}</td>
                   {app.canSeePay && <td className="right">{fmtMoney(r.cost)}</td>}
                   <td>{r.flags.map((f) => <span key={f} className="badge warn" style={{ marginRight: 4 }}>{f}</span>)}</td>
-                  <td><StatusBadge s={r.status} /></td>
+                  <td><StatusBadge s={r.status} />{r.auto_approved && r.status === 'approved' && <div className="muted small">Auto</div>}{r.source === 'kiosk' && <div className="muted small">Kiosk</div>}</td>
                 </tr>
               ))}
             </tbody>
@@ -285,10 +289,30 @@ function Timesheets() {
           </div>
           <Field label="Notes"><input value={editing.notes || ''} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></Field>
           <Field label="Reason for change (kept in the audit log)"><input required value={editing.edit_reason || ''} onChange={(e) => setEditing({ ...editing, edit_reason: e.target.value })} placeholder="e.g. Forgot to clock out" /></Field>
+          {editing.id && editing.source === 'kiosk' && <KioskPhotos timesheetId={editing.id} />}
           {editing.id && app.canSeePay && payById.get(editing.id) && <PayBreakdown pay={payById.get(editing.id)!} />}
           {editing.in_lat != null && <div className="muted small">Clock-in location recorded ({editing.in_lat.toFixed(4)}, {editing.in_lng?.toFixed(4)}).</div>}
         </Modal>
       )}
     </>
+  );
+}
+
+function KioskPhotos({ timesheetId }: { timesheetId: string }) {
+  const [photos, setPhotos] = useState<{ kind: string; image: string; created_at: string }[]>([]);
+  useEffect(() => {
+    supabase.from('rs_kiosk_photos').select('kind, image, created_at').eq('timesheet_id', timesheetId).then(({ data }) => setPhotos(data || []));
+  }, [timesheetId]);
+  if (!photos.length) return null;
+  return (
+    <div className="row">
+      {photos.map((p) => (
+        <figure key={p.kind} style={{ margin: 0 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={p.image} alt={`Clock-${p.kind} photo`} style={{ width: 120, borderRadius: 6, border: '1px solid var(--line)' }} />
+          <figcaption className="muted small">Clock {p.kind}</figcaption>
+        </figure>
+      ))}
+    </div>
   );
 }

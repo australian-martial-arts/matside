@@ -88,7 +88,20 @@ function Me() {
   };
 
   const clockIn = () => act((pos) => supabase.rpc('rs_clock_in', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_location: needLocation ? unschedLoc || null : null }), 'Clocked in');
-  const clockOut = () => act((pos) => supabase.rpc('rs_clock_out', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null }), 'Clocked out');
+  const [askBreak, setAskBreak] = useState(false);
+  const settingsB = (biz.settings || {}) as Record<string, string>;
+  const breakAfter = Number(settingsB.break_after_hours ?? 5);
+  const breakMin = Number(settingsB.break_min_minutes ?? 30);
+  const doClockOut = (answer: string | null) => { setAskBreak(false); act((pos) => supabase.rpc('rs_clock_out', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_break_answer: answer }), 'Clocked out'); };
+  const clockOut = async () => {
+    if (openTs && breakAfter > 0) {
+      const workedH = (Date.now() - new Date(openTs.clock_in).getTime()) / 3600000;
+      const { data: br } = await supabase.from('rs_timesheet_breaks').select('start_at, end_at').eq('timesheet_id', openTs.id);
+      const brMin = (br || []).reduce((m: number, b: { start_at: string; end_at: string | null }) => m + ((b.end_at ? new Date(b.end_at).getTime() : Date.now()) - new Date(b.start_at).getTime()) / 60000, 0);
+      if (workedH > breakAfter && brMin < breakMin) { setAskBreak(true); return; }
+    }
+    doClockOut(null);
+  };
   const breakToggle = async () => {
     setBusy(true);
     const { error } = await supabase.rpc('rs_break', { p_business: biz.id, p_start: !onBreak });
@@ -126,10 +139,20 @@ function Me() {
               <>
                 <div className="status">{onBreak ? 'On a break' : 'Clocked in'} at {locName(openTs.location_id)} since {fmtTime(openTs.clock_in, tz)}</div>
                 <div className="big-time">{Math.floor(elapsed / 60)}h {String(elapsed % 60).padStart(2, '0')}m</div>
-                <div className="actions">
-                  <button className="big" onClick={breakToggle} disabled={busy}>{onBreak ? 'End break' : 'Start break'}</button>
-                  <button className="primary big" onClick={clockOut} disabled={busy}>Clock out</button>
-                </div>
+                {askBreak ? (
+                  <div className="actions">
+                    <div style={{ fontWeight: 600 }}>Did you take your break?</div>
+                    <div className="muted small">You worked over {breakAfter} hours without recording a {breakMin} minute break.</div>
+                    <button className="big" onClick={() => doClockOut('took_unrecorded')}>Yes, I forgot to record it</button>
+                    <button className="big" onClick={() => doClockOut('no_break')}>No, I didn&apos;t get a break</button>
+                    <button className="big" onClick={() => doClockOut('not_needed')}>I didn&apos;t need one</button>
+                  </div>
+                ) : (
+                  <div className="actions">
+                    <button className="big" onClick={breakToggle} disabled={busy}>{onBreak ? 'End break' : 'Start break'}</button>
+                    <button className="primary big" onClick={clockOut} disabled={busy}>Clock out</button>
+                  </div>
+                )}
               </>
             ) : (
               <>

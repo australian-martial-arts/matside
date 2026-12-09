@@ -49,6 +49,7 @@ export interface Timesheet {
   in_lat: number | null; in_lng: number | null; out_lat: number | null; out_lng: number | null;
   source: 'app' | 'manual' | 'kiosk'; status: 'open' | 'pending' | 'approved' | 'rejected';
   notes: string | null; edit_reason: string | null; approved_at: string | null;
+  break_answer?: 'took_unrecorded' | 'no_break' | 'not_needed' | null; auto_approved?: boolean;
 }
 export interface Notification {
   id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string;
