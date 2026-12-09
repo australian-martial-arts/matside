@@ -61,7 +61,22 @@ function Me() {
   const photoFor = (locId: string | null | undefined, kind: 'in' | 'out') => {
     const l = app.locations.find((x) => x.id === locId);
     if (!l || !(kind === 'in' ? l.photo_clock_in : l.photo_clock_out)) return Promise.resolve(undefined);
-    return new Promise<string | null>((resolve) => setCam({ title: kind === 'in' ? 'Photo to start your shift' : 'Photo to end your shift', logo: !!l.photo_logo, resolve }));
+    const take = () => new Promise<string | null>((resolve) => setCam({ title: kind === 'in' ? 'Photo to start your shift' : 'Photo to end your shift', logo: !!l.photo_logo, resolve }));
+    if (!l.photo_logo) return take();
+    // The photo is checked for the AMA logo before the clock-in is sent
+    return (async () => {
+      for (let tries = 0; tries < 5; tries++) {
+        const photo = await take();
+        if (!photo) return null;
+        setBusy(true);
+        const { data, error } = await supabase.functions.invoke('rs-photo-check', { body: { photo, location_id: l.id } });
+        setBusy(false);
+        if (error) { app.toast(errMsg(error), 'error'); return null; }
+        if ((data as { ok?: boolean })?.ok) return photo;
+        app.toast((data as { reason?: string })?.reason || 'The AMA logo isn\'t in the photo. Try again.', 'error');
+      }
+      return null;
+    })();
   };
   const locAllows = (locId: string | null | undefined, kind: 'in' | 'out') => {
     const l = app.locations.find((x) => x.id === locId);
