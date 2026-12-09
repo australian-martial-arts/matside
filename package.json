@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "npx serve out",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prebuild": "node scripts-prebuild.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

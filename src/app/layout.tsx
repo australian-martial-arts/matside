@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'Matside', statusBarStyle: 'black-translucent' },
   icons: { icon: [{ url: `${bp}/favicon-32.png`, sizes: '32x32' }, { url: `${bp}/icon.svg`, type: 'image/svg+xml' }], apple: `${bp}/apple-touch-icon.png` },
 };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#1B2230' };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: [{ media: '(prefers-color-scheme: light)', color: '#F2F2F7' }, { media: '(prefers-color-scheme: dark)', color: '#16142B' }] };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

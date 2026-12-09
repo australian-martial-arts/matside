@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { Shell } from '@/components/Shell';
 import { Field } from '@/components/ui';
 import { MemberQuals } from '@/components/Quals';
-import { InstallCard } from '@/components/Pwa';
+import { InstallCard, PushSettings } from '@/components/Pwa';
+import { FestiveToggles } from '@/components/Festive';
 import { useEffect } from 'react';
 import { useApp } from '@/lib/app';
 import { supabase, errMsg } from '@/lib/supabase';
@@ -65,7 +66,7 @@ function AccountInner() {
 
   return (
     <>
-      <div className="page-head"><h1>Account</h1></div>
+      <div className="page-head"><h1>Preferences</h1></div>
       <InstallCard />
       <div className="grid2" style={{ alignItems: 'start' }}>
         <form className="card stack" onSubmit={savePw}>
@@ -95,7 +96,8 @@ function AccountInner() {
       {app.me && prefs && (
         <div className="card" style={{ marginTop: 12 }}>
           <h2>Notifications</h2>
-          <p className="muted">You always see notifications in the app. Choose what also comes by email and text message.</p>
+          <PushSettings />
+          <p className="muted" style={{ marginTop: 12 }}>You always see notifications in the app and as push notifications. Choose what also comes by email and text message.</p>
           <div className="row" style={{ gap: 18, marginBottom: 8 }}>
             <label className="check"><input type="checkbox" checked={prefs.email_on} onChange={(e) => savePrefs({ ...prefs, email_on: e.target.checked })} />Email{app.privates[app.me.id]?.email ? ` (${app.privates[app.me.id]?.email})` : ''}</label>
             <label className="check"><input type="checkbox" checked={prefs.sms_on} onChange={(e) => savePrefs({ ...prefs, sms_on: e.target.checked })} />Text message{app.privates[app.me.id]?.phone ? ` (${app.privates[app.me.id]?.phone})` : ' (add your mobile above)'}</label>
@@ -126,6 +128,8 @@ function AccountInner() {
           ) : <div><button onClick={() => getCal()}>Get my calendar link</button></div>}
         </div>
       )}
+      <div className="card" style={{ marginTop: 12 }}><h2>Festive</h2><p className="muted">Decorate your Home tab.</p><FestiveToggles /></div>
+      <div className="card" style={{ marginTop: 12 }}><h2>Appearance</h2><p className="muted" style={{ margin: 0 }}>Matside follows your phone&apos;s light or dark setting.</p></div>
       {app.me && <div className="card" style={{ marginTop: 12 }}><h2>My qualifications</h2><MemberQuals memberId={app.me.id} canVerify={false} /></div>}
       <p className="muted small" style={{ marginTop: 16 }}>
         Need another business? <Link href="/setup/">Set up a new business</Link>.

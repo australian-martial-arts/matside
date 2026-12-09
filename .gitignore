@@ -4,3 +4,6 @@ out
 .env*.local
 next-env.d.ts
 *.tsbuildinfo
+public/version.json
+.env.build.local
+public/sw.js

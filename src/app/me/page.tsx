@@ -4,6 +4,9 @@ import Link from 'next/link';
 import { Shell } from '@/components/Shell';
 import { Field, Modal } from '@/components/ui';
 import { InstallCard } from '@/components/Pwa';
+import { Lights, Snow, FestiveToggles } from '@/components/Festive';
+import { useFestive } from '@/lib/festive';
+import { IClock, IBuilding, IPin, ICoffee, IClose, ISearch, ITree } from '@/components/Icons';
 import { useOnboarding } from '@/components/Onboarding';
 import { IChevron, IChevronDown, ICalendar, IUmbrella, IStar, IInbox, IDoc } from '@/components/Icons';
 import { useApp } from '@/lib/app';
@@ -50,6 +53,12 @@ function Me() {
   const [more, setMore] = useState(false);
   const [unschedLoc, setUnschedLoc] = useState('');
   const [askBreak, setAskBreak] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [sheetArea, setSheetArea] = useState<string | null>(null);
+  const [comment, setComment] = useState('');
+  const [picker, setPicker] = useState(false);
+  const [festiveOpen, setFestiveOpen] = useState(false);
+  const festive = useFestive();
   const [now, setNow] = useState(() => Date.now());
   const onboarding = useOnboarding();
   const todo = onboarding ? onboarding.filter((s) => !s.optional && !s.done).length : 0;
@@ -92,6 +101,17 @@ function Me() {
     }
   }, [me, biz.id, tz, app.isManager]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!me) return;
+    const ch = supabase.channel(`rs-home-${me.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rs_shifts', filter: `member_id=eq.${me.id}` }, () => load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rs_timesheets', filter: `member_id=eq.${me.id}` }, () => load())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'rs_notifications', filter: `member_id=eq.${me.id}` }, () => load())
+      .subscribe();
+    const onVis = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { supabase.removeChannel(ch); document.removeEventListener('visibilitychange', onVis); };
+  }, [me, load]);
 
   if (!me) return <div className="card">You are signed in as an administrator without a staff profile in {biz.name}.</div>;
 
@@ -112,10 +132,23 @@ function Me() {
       const m = errMsg(error);
       if (/No rostered shift/i.test(m)) { setUnschedLoc(myLocations[0]?.id || ''); setMore(true); }
       app.toast(m, 'error');
-    } else { app.toast(ok); setMore(false); }
+    } else { app.toast(ok); setMore(false); setSheet(false); setComment(''); }
     load();
   };
   const clockIn = (loc?: string) => act((pos) => supabase.rpc('rs_clock_in', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_location: loc || null }), 'Shift started');
+  // The shift the Start shift sheet is about: the next rostered shift that hasn't been clocked yet
+  const sheetShift = next && new Date(next.start_at).getTime() - now < 12 * 3600000 ? next : null;
+  const startFromSheet = () => act((pos) => supabase.rpc('rs_start_shift', {
+    p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null,
+    p_shift: sheetArea ? null : sheetShift?.id ?? null, p_area: sheetArea, p_comment: comment || null,
+  }), 'Shift started');
+  const openSheet = () => {
+    if (!sheetShift && !myLocations.length) return app.toast('You are not set up at any location yet', 'error');
+    setSheetArea(sheetShift ? null : null); setComment('');
+    if (!sheetShift) { setUnschedLoc(myLocations[0]?.id || ''); setMore(true); return; }
+    setSheet(true);
+  };
+  const myAreas = app.areas.filter((a) => !a.archived && myLocations.some((l) => l.id === a.location_id));
   const settingsB = (biz.settings || {}) as Record<string, string>;
   const breakAfter = Number(settingsB.break_after_hours ?? 5);
   const breakMin = Number(settingsB.break_min_minutes ?? 30);
@@ -154,7 +187,9 @@ function Me() {
 
   return (
     <div style={{ maxWidth: 720 }}>
-      <div className="hero-clock">
+      {festive.season && festive.snow && <Snow />}
+      <div className={`hero-clock${festive.season && festive.lights ? ' lit' : ''}`}>
+        {festive.season && festive.lights && <Lights />}
         <div className="now">{fmtTime(nowIso, tz).replace(/(am|pm)$/, ' $1')}</div>
         <div className="status">{status}</div>
         {!openTs && next && (
@@ -174,14 +209,22 @@ function Me() {
               <button className="big" onClick={breakToggle} disabled={busy}>{onBreak ? 'End break' : 'Start break'}</button>
               <button className="big go" onClick={clockOut} disabled={busy}>Clock out</button>
             </> : <>
-              <button className="big go" onClick={() => clockIn()} disabled={busy}>{busy ? 'Checking location…' : 'Start shift'}</button>
-              <button className="big" style={{ flex: '0 0 64px' }} aria-label="More options" onClick={() => { setUnschedLoc(myLocations[0]?.id || ''); setMore(true); }}>•••</button>
+              <button className="big go" onClick={openSheet} disabled={busy}>{busy ? 'Checking location…' : 'Start shift'}</button>
+              <button className="big" style={{ flex: '0 0 64px' }} aria-label="Start in another area" onClick={() => setPicker(true)}>•••</button>
             </>}
           </div>
         )}
       </div>
 
       <InstallCard compact />
+      {festive.season && !festive.hideCard && (
+        <div className="card festive-card">
+          <ITree width={30} height={30} style={{ color: 'var(--go)' }} />
+          <div className="grow"><strong>Feeling festive?</strong><div className="small muted">Matside is dressed up for December</div>
+            <button className="link-btn" style={{ padding: 0, marginTop: 4 }} onClick={() => setFestiveOpen(true)}>Take a look</button></div>
+          <button className="icon-btn" aria-label="Hide" onClick={() => festive.set({ hideCard: true })}><IClose width={16} height={16} /></button>
+        </div>
+      )}
       {todo > 0 && <Link href="/onboarding/" className="alert info" style={{ display: 'block', marginBottom: 14 }}>You have {todo} getting-started step{todo === 1 ? '' : 's'} left. Tap to finish setting up.</Link>}
 
       {notes.length > 0 && (
@@ -241,6 +284,58 @@ function Me() {
         <Link href="/documents/" className="linkrow"><IDoc width={18} height={18} style={{ color: 'var(--ink-3)' }} />Documents<IChevron className="chev" /></Link>
       </div>
 
+
+      {sheet && sheetShift && (() => {
+        const a = sheetArea ? app.areas.find((x) => x.id === sheetArea) : area(sheetShift.area_id);
+        const locId = a?.location_id || sheetShift.location_id;
+        const mins = Math.round((new Date(sheetShift.end_at).getTime() - new Date(sheetShift.start_at).getTime()) / 60000) - (sheetShift.break_minutes || 0);
+        const len = `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}`;
+        return (
+          <div className="sheet-backdrop" onClick={() => setSheet(false)}>
+            <div className="sheet" role="dialog" aria-modal="true" aria-label="Start shift" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-head">
+                <button className="icon-btn" aria-label="Close" onClick={() => setSheet(false)}><IClose /></button>
+                <h2>Start shift</h2><span style={{ width: 38 }} />
+              </div>
+              <div className="sheet-body">
+                <div className="sheet-row"><IClock /><div><div>Starting at {fmtTime(nowIso, tz)}</div><div className="muted small">{fmtTime(sheetShift.start_at, tz)} – {sheetShift.until_required ? 'until required' : `${fmtTime(sheetShift.end_at, tz)} (${len})`}</div></div></div>
+                <button className="sheet-row as-row" onClick={() => setPicker(true)}><IBuilding /><div className="grow">{locName(locId)}</div><IChevron className="chev" /></button>
+                <button className="sheet-row as-row" onClick={() => setPicker(true)}><IPin /><div className="grow"><div>{a?.name || 'No area'}</div>{!sheetArea && <div className="muted small">{fmtTime(sheetShift.start_at, tz)} – {sheetShift.until_required ? 'until required' : fmtTime(sheetShift.end_at, tz)}</div>}{sheetArea && <div className="muted small">Different from your rostered area</div>}</div><IChevron className="chev" /></button>
+                <div className="sheet-row"><ICoffee /><div>{sheetShift.break_minutes ? `${sheetShift.break_minutes} minute break scheduled` : 'No breaks scheduled'}</div></div>
+                <textarea className="comment" rows={2} placeholder="Leave a comment" value={comment} onChange={(e) => setComment(e.target.value)} />
+              </div>
+              <div className="sheet-foot">
+                <p className="small muted" style={{ textAlign: 'center', margin: '0 0 10px' }}>Your location is checked when you start</p>
+                <button className="big go" style={{ width: '100%' }} disabled={busy} onClick={startFromSheet}>{busy ? 'Checking location…' : 'Start shift'}</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {picker && <AreaPicker locations={myLocations} areas={myAreas} current={sheetArea || (sheet ? sheetShift?.area_id ?? null : null)} onClose={() => setPicker(false)}
+        onPick={(id) => {
+          setPicker(false);
+          if (sheet) { setSheetArea(id === sheetShift?.area_id ? null : id); return; }
+          setSheetArea(id); setComment('');
+          if (sheetShift && id === sheetShift.area_id) { setSheetArea(null); setSheet(true); return; }
+          if (sheetShift) { setSheet(true); return; }
+          act((pos) => supabase.rpc('rs_start_shift', { p_business: biz.id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_shift: null, p_area: id, p_comment: null }), 'Shift started');
+        }} />}
+
+      {festiveOpen && (
+        <div className="sheet-backdrop" onClick={() => setFestiveOpen(false)}>
+          <div className="sheet" role="dialog" aria-modal="true" aria-label="Let's get festive" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-body" style={{ textAlign: 'center', paddingTop: 22 }}>
+              <ITree width={44} height={44} style={{ color: 'var(--go)', margin: '0 auto' }} />
+              <h2 style={{ fontSize: 22, margin: '8px 0 4px' }}>Let&apos;s get festive</h2>
+              <p className="muted">Your Home tab gets a festive make-over.</p>
+              <div style={{ textAlign: 'left' }}><FestiveToggles /></div>
+              <button className="big" style={{ width: '100%', marginTop: 14 }} onClick={() => setFestiveOpen(false)}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
       {more && (
         <Modal title="Start shift" onClose={() => setMore(false)} footer={<><button onClick={() => setMore(false)}>Cancel</button><button className="go" disabled={busy || !unschedLoc} onClick={() => clockIn(unschedLoc)}>Start unscheduled shift</button></>}>
           <p className="muted" style={{ margin: 0 }}>Not on the roster right now? You can still start a shift. Your manager will see it marked as unscheduled.</p>
@@ -252,6 +347,43 @@ function Me() {
           <p className="muted small" style={{ margin: 0 }}>Your location is checked when you start and end a shift.</p>
         </Modal>
       )}
+    </div>
+  );
+}
+
+type Loc = { id: string; name: string };
+type AreaT = { id: string; name: string; location_id: string; colour?: string | null };
+/** Pick an area to work in, grouped by location, with search. */
+function AreaPicker({ locations, areas, current, onClose, onPick }: { locations: Loc[]; areas: AreaT[]; current: string | null; onClose: () => void; onPick: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const term = q.trim().toLowerCase();
+  const groups = locations.map((l) => ({ l, items: areas.filter((a) => a.location_id === l.id && (!term || a.name.toLowerCase().includes(term) || l.name.toLowerCase().includes(term))) })).filter((g) => g.items.length);
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet full" role="dialog" aria-modal="true" aria-label="Select area" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head">
+          <button className="icon-btn" aria-label="Close" onClick={onClose}><IClose /></button>
+          <h2>Select area</h2><span style={{ width: 38 }} />
+        </div>
+        <div style={{ padding: '0 16px 10px' }}>
+          <label className="search-box"><ISearch /><input autoFocus placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        </div>
+        <div className="sheet-body" style={{ paddingTop: 0 }}>
+          {!groups.length && <p className="muted" style={{ textAlign: 'center', padding: 20 }}>No areas match.</p>}
+          {groups.map(({ l, items }) => (
+            <div key={l.id}>
+              <div className="area-pick-loc">{l.name}</div>
+              {items.map((a) => (
+                <button key={a.id} className="area-pick-item" onClick={() => onPick(a.id)}>
+                  <span className="area-chip" style={{ background: a.colour || 'var(--accent)' }}><IBuilding width={14} height={14} /></span>
+                  <span className="grow">{a.name}</span>
+                  {current === a.id && <span style={{ color: 'var(--accent)', fontWeight: 700 }}>&#10003;</span>}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

@@ -6,9 +6,11 @@ import { useApp } from '@/lib/app';
 import { supabase, basePath } from '@/lib/supabase';
 import { ROLE_LABEL } from '@/lib/types';
 import { Loading } from './ui';
+import { PushGate, UpdateBar } from './Pwa';
+import { AccountSheet } from './AccountSheet';
 import {
   IBadge, ICalendar, IChart, IChat, IClock, IDoc, IDollar, IHome, IInbox, IMegaphone, IPeople, IPlane, IRoster,
-  ISettings, IStar, ISwap, ITeam, IToday, ITrend,
+  ISettings, IStar, ISwap, ITeam, IToday, ITrend, IShield,
 } from './Icons';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -17,12 +19,13 @@ type NavItem = { href: string; label: string; icon: Icon; show: boolean; group: 
 export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || '?';
 
 /** Wraps every signed-in page: auth guard, business switcher and navigation. */
-export function Shell({ children, need }: { children: ReactNode; need?: 'manager' | 'admin' | 'office' }) {
+export function Shell({ children, need }: { children: ReactNode; need?: 'manager' | 'admin' | 'office' | 'super' }) {
   const app = useApp();
   const router = useRouter();
   const path = usePathname();
   const [unread, setUnread] = useState(0);
   const [pending, setPending] = useState(0);
+  const [sheet, setSheet] = useState(false);
 
   useEffect(() => {
     if (!app.ready) return;
@@ -37,6 +40,16 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
       .then(({ count }) => setUnread(count || 0));
   }, [app.me, path]);
   useEffect(() => {
+    if (!app.me) return;
+    const ch = supabase.channel(`rs-notif-${app.me.id}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'rs_notifications', filter: `member_id=eq.${app.me.id}` }, (p) => {
+        setUnread((n) => n + 1);
+        const r = p.new as { title?: string };
+        if (r.title && document.visibilityState === 'visible') app.toast(r.title);
+      }).subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [app.me]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
     if (!app.isManager || !app.business) return;
     Promise.all([
       supabase.from('rs_leave_requests').select('id', { count: 'exact', head: true }).eq('business_id', app.business.id).eq('status', 'pending'),
@@ -47,7 +60,7 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
   if (!app.ready || !app.session || !app.business) return <Loading />;
 
   const office = app.isManager || app.role === 'advisor';
-  const allowed = need === 'admin' ? app.isAdmin : need === 'manager' ? app.isManager : need === 'office' ? office : true;
+  const allowed = need === 'super' ? app.isSuper : need === 'admin' ? app.isAdmin : need === 'manager' ? app.isManager : need === 'office' ? office : true;
   const staffish = !!app.me && app.role !== 'advisor';
 
   const all: NavItem[] = [
@@ -71,12 +84,13 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
     { href: '/messages/', label: 'Messages', icon: IChat, show: !!app.me, group: 'me' },
     { href: '/tasks/', label: 'Tasks', icon: IStar, show: true, group: 'me' },
     { href: '/documents/', label: 'Documents', icon: IDoc, show: true, group: 'me' },
+    { href: '/platform/', label: 'Super admin', icon: IShield, show: app.isSuper, group: 'manage' },
   ];
   const nav = all.filter((n) => n.show);
 
   // Phone tab bar: four tabs, like the staff app people already know
   const tabs: { href: string; label: string; icon: Icon; match: string[]; badge?: boolean }[] = [
-    { href: staffish ? '/me/' : '/today/', label: 'Home', icon: IHome, match: ['/me', '/today', '/shifts', '/leave', '/tasks', '/documents', '/onboarding', '/account', '/requests'], badge: unread > 0 || pending > 0 },
+    { href: staffish ? '/me/' : '/today/', label: 'Home', icon: IHome, match: ['/me', '/today', '/shifts', '/leave', '/tasks', '/documents', '/onboarding', '/account', '/requests', '/profile', '/platform'], badge: unread > 0 || pending > 0 },
     { href: '/team/', label: 'Team', icon: ITeam, match: ['/team', '/feed', '/messages', '/people'] },
     { href: office ? '/roster/' : '/schedule/', label: 'Schedule', icon: ICalendar, match: ['/schedule', '/roster'] },
     { href: staffish ? '/my-timesheets/' : '/timesheets/', label: 'Timesheets', icon: IClock, match: ['/my-timesheets', '/timesheets'] },
@@ -116,16 +130,19 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
         })}
         <div className="foot">
           <div className="who"><span className="avatar">{initials(name)}</span><div><div>{name}</div><div className="role small">{app.role ? ROLE_LABEL[app.role] : ''}</div></div></div>
-          <div className="links"><Link href="/account/" className="btn sm">Account</Link><button className="sm" onClick={signOut}>Sign out</button></div>
+          <div className="links"><button className="sm" onClick={() => setSheet(true)}>Account</button><button className="sm" onClick={signOut}>Sign out</button></div>
         </div>
       </aside>
       <main className="main">
         <div className="topbar">
-          <Link href="/account/" className="avatar" aria-label="Account">{initials(name)}</Link>
+          <button className="avatar as-btn" aria-label="Account" onClick={() => setSheet(true)}>{initials(name)}</button>
           <div className="biz-title">{bizPicker || app.business.name}</div>
         </div>
+        <UpdateBar />
         {allowed ? children : <div className="card">You don&apos;t have access to this page.</div>}
       </main>
+      <PushGate />
+      {sheet && <AccountSheet onClose={() => setSheet(false)} />}
       <nav className="bottom-nav" aria-label="Main">
         {tabs.map((t) => (
           <Link key={t.label} href={t.href} className={tabActive(t.match) ? 'active' : ''}>

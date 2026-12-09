@@ -2,6 +2,7 @@
 // Called by the database (pg_net) whenever messages are queued, and every minute as a fallback.
 // Uses the same GoHighLevel secrets as the AMA tools: GHL_TOKEN and GHL_LOCATION_ID (GHL_TEST=1 logs without sending).
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import webpush from "npm:web-push@3.6.7";
 
 const API = "https://services.leadconnectorhq.com";
 const env = (k: string) => Deno.env.get(k) || "";
@@ -65,6 +66,11 @@ Deno.serve(async (req) => {
     return id;
   };
 
+  // Web Push setup (keys are made by rs-push-key)
+  let pushReady = false;
+  const { data: pk } = await db.from("rs_push_keys").select("public_key, private_key").eq("id", 1).maybeSingle();
+  if (pk) { webpush.setVapidDetails("mailto:theggatonklenner@gmail.com", pk.public_key, pk.private_key); pushReady = true; }
+
   const bizNames = new Map<string, string>();
   let sent = 0;
   for (const m of batch) {
@@ -75,6 +81,25 @@ Deno.serve(async (req) => {
         bizNames.set(m.business_id, data?.name || "Matside");
       }
       const business = bizNames.get(m.business_id)!;
+      if (m.channel === "push") {
+        if (!pushReady) throw new Error("Push keys not set up yet");
+        const { data: subs } = await db.from("rs_push_subs").select("id, endpoint, p256dh, auth").eq("member_id", m.member_id);
+        const payload = JSON.stringify({ title: m.subject || business, body: m.body, url: m.link, tag: m.notification_id || m.id });
+        let delivered = 0;
+        for (const s of subs || []) {
+          try {
+            await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86400, urgency: "high" });
+            delivered++;
+            await db.from("rs_push_subs").update({ last_ok_at: new Date().toISOString() }).eq("id", s.id);
+          } catch (e) {
+            const code = (e as { statusCode?: number }).statusCode;
+            if (code === 404 || code === 410) await db.from("rs_push_subs").delete().eq("id", s.id); // phone unsubscribed
+          }
+        }
+        await done({ status: delivered ? "sent" : "failed", error: delivered ? null : "No working devices", attempts: delivered ? m.attempts : 3, sent_at: new Date().toISOString() });
+        if (delivered) sent++;
+        continue;
+      }
       if (!ready) {
         if (testing) { await done({ status: "test", sent_at: new Date().toISOString() }); continue; }
         throw new Error("GoHighLevel is not set up (GHL_TOKEN and GHL_LOCATION_ID)");
