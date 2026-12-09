@@ -1,0 +1,7 @@
+-- Staff edit their own timesheets (back to pending), and clock-in rules by location.
+-- rs_edit_my_timesheet(p_id, p_clock_in, p_clock_out, p_break, p_notes, p_reason): own, not approved, closed, permission edit_timesheets.
+-- rs_do_clock_in: when unscheduled_shifts is off, only a matching rostered shift can be started, and a tablet at
+--   another location is refused with "You're rostered at X now". Geofence applies when require_on_site is on.
+-- rs_do_clock_out: geofence only when require_on_site is on.
+-- rs_kiosk_punch: clocking out on a tablet at a different location is refused when require_on_site is on.
+-- (Applied live through the Supabase migrations rs_edit_my_timesheet and rs_location_rules.)

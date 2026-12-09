@@ -1,11 +1,11 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Shell } from '@/components/Shell';
-import { Empty, Modal, StatusBadge } from '@/components/ui';
+import { Empty, Field, Modal, StatusBadge } from '@/components/ui';
 import { PayBreakdown } from '@/components/PayBreakdown';
 import { useApp } from '@/lib/app';
-import { supabase } from '@/lib/supabase';
-import { addDays, fmtDay, fmtTime, localDate, paidHours, startOfWeek } from '@/lib/time';
+import { supabase, errMsg } from '@/lib/supabase';
+import { addDays, fmtDay, fmtTime, localDate, localTime, paidHours, startOfWeek, zoned } from '@/lib/time';
 import type { Timesheet } from '@/lib/types';
 
 export default function MyTimesheetsPage() {
@@ -21,6 +21,24 @@ function MyTimesheets() {
   const me = app.me;
   const [list, setList] = useState<Timesheet[]>([]);
   const [open, setOpen] = useState<Timesheet | null>(null);
+  const [edit, setEdit] = useState<{ date: string; start: string; endDate: string; end: string; brk: string; notes: string; reason: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const startEdit = (t: Timesheet) => setEdit({
+    date: localDate(t.clock_in, tz), start: localTime(t.clock_in, tz), endDate: localDate(t.clock_out!, tz), end: localTime(t.clock_out!, tz),
+    brk: String(t.break_minutes || 0), notes: t.notes || '', reason: '',
+  });
+  const saveEdit = async () => {
+    if (!open || !edit) return;
+    const cin = zoned(edit.date, edit.start, tz);
+    let cout = zoned(edit.endDate, edit.end, tz);
+    if (cout <= cin && edit.endDate === edit.date) cout = zoned(addDays(edit.date, 1), edit.end, tz); // finished after midnight
+    setBusy(true);
+    const { data, error } = await supabase.rpc('rs_edit_my_timesheet', { p_id: open.id, p_clock_in: cin, p_clock_out: cout, p_break: Number(edit.brk) || 0, p_notes: edit.notes, p_reason: edit.reason });
+    setBusy(false);
+    if (error) return app.toast(errMsg(error), 'error');
+    app.toast('Timesheet sent to your manager');
+    setEdit(null); setOpen(data as Timesheet); load();
+  };
 
   const load = useCallback(async () => {
     if (!me) return;
@@ -66,8 +84,22 @@ function MyTimesheets() {
         })}
       </div>
       {open && (
-        <Modal title="Timesheet" onClose={() => setOpen(null)}>
+        <Modal title="Timesheet" onClose={() => { setOpen(null); setEdit(null); }}
+          footer={edit ? <><button onClick={() => setEdit(null)}>Cancel</button><button className="primary" disabled={busy} onClick={saveEdit}>{busy ? 'Saving…' : 'Save'}</button></>
+            : open.status !== 'approved' && open.clock_out && app.can('edit_timesheets') ? <><button onClick={() => setOpen(null)}>Close</button><button className="primary" onClick={() => startEdit(open)}>Edit</button></> : undefined}>
           <div className="row" style={{ justifyContent: 'center' }}><StatusBadge s={open.status} /></div>
+          {edit ? (
+            <div className="stack">
+              <div className="grid2">
+                <Field label="Date"><input type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value, endDate: e.target.value })} /></Field>
+                <Field label="Break (minutes)"><input type="number" min={0} step={5} value={edit.brk} onChange={(e) => setEdit({ ...edit, brk: e.target.value })} /></Field>
+                <Field label="Start"><input type="time" value={edit.start} onChange={(e) => setEdit({ ...edit, start: e.target.value })} /></Field>
+                <Field label="End"><input type="time" value={edit.end} onChange={(e) => setEdit({ ...edit, end: e.target.value })} /></Field>
+              </div>
+              <Field label="Notes"><input value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} /></Field>
+              <Field label="What changed and why"><input value={edit.reason} placeholder="e.g. Forgot to clock out, finished at 8:30" onChange={(e) => setEdit({ ...edit, reason: e.target.value })} /></Field>
+            </div>
+          ) : <>
           <div className="list">
             <div className="item"><span className="muted" style={{ width: 90 }}>Date</span><strong>{fmtDay(localDate(open.clock_in, tz), 'EEEE d MMMM')}</strong></div>
             <div className="item"><span className="muted" style={{ width: 90 }}>Time</span><strong>{fmtTime(open.clock_in, tz)} – {open.clock_out ? fmtTime(open.clock_out, tz) : 'now'}</strong>
@@ -77,7 +109,8 @@ function MyTimesheets() {
             {open.notes && <div className="item"><span className="muted" style={{ width: 90 }}>Notes</span>{open.notes}</div>}
           </div>
           {pay.get(open.id) && <PayBreakdown pay={pay.get(open.id)!} />}
-          
+          {open.edit_reason && open.edit_reason !== 'Imported from Deputy' && <p className="muted small" style={{ margin: 0 }}>Changed: {open.edit_reason}</p>}
+          </>}
         </Modal>
       )}
     </div>

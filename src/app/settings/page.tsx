@@ -118,6 +118,34 @@ function Settings() {
     if (error) return app.toast(errMsg(error), 'error');
     setLoc(null); app.reload();
   };
+  // Look up a street address (OpenStreetMap, from this browser)
+  const geocode = async (address: string): Promise<{ lat: number; lng: number } | null> => {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=au&q=${encodeURIComponent(address + ', Australia')}`, { headers: { Accept: 'application/json' } });
+    const j = await r.json().catch(() => []);
+    return j?.[0] ? { lat: Number(Number(j[0].lat).toFixed(6)), lng: Number(Number(j[0].lon).toFixed(6)) } : null;
+  };
+  const findFromAddress = async () => {
+    if (!loc?.address) return app.toast('Add the address first', 'error');
+    setLocating(true);
+    const g = await geocode(loc.address).catch(() => null);
+    setLocating(false);
+    if (!g) return app.toast('Could not find that address. Stand at the location and use your current location instead.', 'error');
+    setLoc((l) => ({ ...l, ...g, geofence_m: l?.geofence_m || 150 }));
+  };
+  const [geoAll, setGeoAll] = useState(false);
+  const findAllFromAddress = async () => {
+    setGeoAll(true);
+    let ok = 0; const missed: string[] = [];
+    for (const l of app.locations.filter((x) => !x.archived && x.address)) {
+      const g = await geocode(l.address!).catch(() => null);
+      if (g) { const { error } = await supabase.from('rs_locations').update({ ...g, geofence_m: l.geofence_m || 150 }).eq('id', l.id); if (!error) ok++; else missed.push(l.name); }
+      else missed.push(l.name);
+      await new Promise((r) => setTimeout(r, 1100)); // the lookup service allows one request a second
+    }
+    setGeoAll(false);
+    app.toast(missed.length ? `Set ${ok}. Couldn't find: ${missed.join(', ')}` : `GPS set for ${ok} locations (150 m radius)`, missed.length ? 'error' : undefined);
+    app.reload();
+  };
   const hereNow = () => {
     if (!navigator.geolocation) return app.toast('This device cannot share its location', 'error');
     setLocating(true);
@@ -316,6 +344,7 @@ function Settings() {
         <div className="card">
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
             <h2 style={{ margin: 0 }}>Locations and areas</h2>
+            {app.isAdmin && app.locations.some((l) => !l.archived && l.address && l.lat == null) && <button onClick={findAllFromAddress} disabled={geoAll}>{geoAll ? 'Finding…' : 'Set GPS from addresses'}</button>}
             {app.isAdmin && <button onClick={() => setLoc({ geofence_m: null })}>Add location</button>}
           </div>
           {myLocs.length === 0 && <div className="empty">No locations yet.</div>}
@@ -361,7 +390,10 @@ function Settings() {
             <Field label="Radius (metres)" hint="Leave empty to allow clocking in from anywhere">
               <input type="number" min={20} max={5000} step={10} value={loc.geofence_m ?? ''} onChange={(e) => setLoc({ ...loc, geofence_m: e.target.value === '' ? null : Number(e.target.value) })} />
             </Field>
-            <div style={{ alignSelf: 'end' }}><button type="button" onClick={hereNow} disabled={locating}>{locating ? 'Locating…' : 'Use my current location'}</button></div>
+            <div className="row" style={{ alignSelf: 'end' }}>
+              <button type="button" onClick={findFromAddress} disabled={locating}>Find from address</button>
+              <button type="button" onClick={hereNow} disabled={locating}>{locating ? 'Locating…' : 'Use my current location'}</button>
+            </div>
           </div>
         </Modal>
       )}
