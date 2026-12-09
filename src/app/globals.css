@@ -629,3 +629,15 @@ select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0
   .sched-bar .seg { flex: 1 1 0; min-width: 0; display: flex; }
   .sched-bar .seg button { flex: 1 1 0; padding: 4px 8px; white-space: nowrap; }
 }
+
+/* Shift editor: location chips and area tiles */
+.field-label { display: block; font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
+.loc-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
+.loc-chips button { flex: none; min-height: 34px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); font-weight: 600; font-size: 14px; }
+.loc-chips button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.area-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.area-tiles button { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 600; font-size: 14.5px; text-align: left; }
+.area-tiles button .dot { width: 12px; height: 12px; border-radius: 99px; background: var(--c, var(--accent)); flex: none; }
+.area-tiles button.on { border-color: var(--c, var(--accent)); background: color-mix(in srgb, var(--c, var(--accent)) 14%, var(--panel)); box-shadow: 0 0 0 1px var(--c, var(--accent)); }
+.tag.pub-btn { background: var(--accent); color: #fff; border: 0; min-height: 0; cursor: pointer; }
+.tag.pub-btn:hover { filter: brightness(1.1); }

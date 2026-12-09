@@ -24,7 +24,6 @@ function Shifts() {
   const me = app.me;
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [reqs, setReqs] = useState<ShiftRequest[]>([]);
-  const [week, setWeek] = useState(() => startOfWeek(today(tz), biz.week_start));
   const [give, setGive] = useState<{ shift: Shift; to: string; note: string } | null>(null);
   const [swap, setSwap] = useState<{ shift: Shift; theirs: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,8 +67,6 @@ function Shifts() {
   const cancel = (r: ShiftRequest) => run(supabase.rpc('rs_cancel_request', { p_id: r.id }), () => 'Request cancelled');
 
   const colleagues = app.members.filter((m) => m.id !== me.id && m.status === 'active' && m.role !== 'advisor');
-  const days = range(week, 7);
-  const weekShifts = shifts.filter((s) => s.start_at >= zoned(week, '00:00', tz) && s.start_at < zoned(addDays(week, 7), '00:00', tz));
 
   return (
     <>
@@ -144,34 +141,6 @@ function Shifts() {
         </div>
 
         <div className="stack">
-          <div className="card">
-            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-              <h2 style={{ margin: 0 }}>Team roster</h2>
-              <div className="seg">
-                <button onClick={() => setWeek(addDays(week, -7))} disabled={week <= startOfWeek(today(tz), biz.week_start)}>Prev</button>
-                <button onClick={() => setWeek(addDays(week, 7))}>Next</button>
-              </div>
-            </div>
-            <div className="muted small" style={{ marginBottom: 6 }}>{fmtDay(week, 'd MMM')} – {fmtDay(addDays(week, 6), 'd MMM')}</div>
-            {days.map((d) => {
-              const list = weekShifts.filter((s) => localDate(s.start_at, tz) === d);
-              if (!list.length) return null;
-              return (
-                <div key={d} style={{ marginBottom: 10 }}>
-                  <h3 style={{ marginBottom: 4 }}>{fmtDay(d, 'EEEE d MMM')}</h3>
-                  {list.map((s) => (
-                    <div key={s.id} className="row small" style={{ padding: '3px 0', fontWeight: s.member_id === me.id ? 650 : 400 }}>
-                      <span className="dot" style={{ background: area(s.area_id)?.colour }} />
-                      <span className="nowrap">{fmtTime(s.start_at, tz)}–{s.until_required ? '?' : fmtTime(s.end_at, tz)}</span>
-                      <span>{s.member_id === me.id ? 'You' : name(s.member_id)}</span>
-                      <span className="muted">{area(s.area_id)?.name}</span>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-            {weekShifts.length === 0 && <Empty>Nothing published for this week yet.</Empty>}
-          </div>
 
           {myHistory.length > 0 && (
             <div className="card">

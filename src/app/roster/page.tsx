@@ -144,7 +144,7 @@ function Roster() {
     if (endIso <= startIso) endIso = zoned(addDays(e.date, 1), e.end, tz); // overnight
     return { start_at: startIso, end_at: endIso };
   };
-  const save = async () => {
+  const save = async (andPublish = false) => {
     if (!editing) return;
     setBusy(true);
     const row = {
@@ -152,13 +152,24 @@ function Roster() {
       member_id: editing.member_id, break_minutes: editing.break_minutes || 0, notes: editing.notes.trim() || null,
       until_required: editing.until_required, ...toTimes(editing),
     };
-    const { error } = editing.id
-      ? await supabase.from('rs_shifts').update(row).eq('id', editing.id)
-      : await supabase.from('rs_shifts').insert(row);
+    const { data: saved, error } = editing.id
+      ? await supabase.from('rs_shifts').update(row).eq('id', editing.id).select('id').single()
+      : await supabase.from('rs_shifts').insert(row).select('id').single();
+    if (error) { setBusy(false); return app.toast(errMsg(error), 'error'); }
+    if (andPublish && saved) {
+      const p = await supabase.rpc('rs_publish_shift', { p_shift: saved.id });
+      if (p.error) { setBusy(false); return app.toast(errMsg(p.error), 'error'); }
+      app.toast(editing.member_id ? `Published. ${memberName(editing.member_id)} has been told.` : 'Published');
+    }
     setBusy(false);
-    if (error) return app.toast(errMsg(error), 'error');
     setEditing(null);
     load();
+  };
+  /** Publish one shift straight from the roster */
+  const publishOne = async (id: string) => {
+    const { error } = await supabase.rpc('rs_publish_shift', { p_shift: id });
+    if (error) return app.toast(errMsg(error), 'error');
+    app.toast('Published'); load();
   };
   const remove = async () => {
     if (!editing?.id) return;
@@ -329,6 +340,7 @@ function Roster() {
         <div className="who">{x.member_id ? memberName(x.member_id) : 'Open shift'}</div>
         <div className="role">{locs.length > 1 && !locFilter ? `${app.locations.find((l) => l.id === x.location_id)?.name}: ` : ''}{a?.name}</div>
         <div className="tags">
+          {(!x.published_at || x.has_unpublished_changes) && editable && <button type="button" className="tag pub-btn" onClick={(e) => { e.stopPropagation(); publishOne(x.id); }}>Publish</button>}
           {!x.published_at && <span className="tag draft">Draft</span>}
           {x.published_at && x.has_unpublished_changes && <span className="tag draft">Changed</span>}
           {!x.member_id && <span className="tag open">Open</span>}
@@ -469,7 +481,8 @@ function Roster() {
       )}
 
       {editing && (
-        <ShiftEditor editing={editing} setEditing={setEditing} onSave={save} onDelete={remove} onEndNow={endNow} busy={busy}
+        <ShiftEditor editing={editing} setEditing={setEditing} onSave={save}
+          needsPublish onDelete={remove} onEndNow={endNow} busy={busy}
           warnings={shiftWarnings({ id: editing.id, member_id: editing.member_id, area_id: editing.area_id, break_minutes: editing.break_minutes || 0, until_required: editing.until_required, ...toTimes(editing) }, shifts, {
             member: app.members.find((m) => m.id === editing.member_id), memberLocationIds: editing.member_id ? app.memberLocations[editing.member_id] : [],
             weekStartIso, weekEndIso, locationId: areaById(editing.area_id)?.location_id, blocks: blocks(editing.member_id, editing.date),
@@ -483,8 +496,8 @@ function Roster() {
   );
 }
 
-function ShiftEditor({ editing, setEditing, onSave, onDelete, onEndNow, onOffer, busy, warnings, areas, cost }: {
-  editing: Editing; setEditing: (e: Editing | null) => void; onSave: () => void; onDelete: () => void; onEndNow: () => void; onOffer: () => void;
+function ShiftEditor({ editing, setEditing, onSave, onDelete, onEndNow, onOffer, busy, warnings, areas, cost, needsPublish }: {
+  editing: Editing; setEditing: (e: Editing | null) => void; onSave: (andPublish?: boolean) => void; needsPublish: boolean; onDelete: () => void; onEndNow: () => void; onOffer: () => void;
   busy: boolean; warnings: string[]; areas: Area[]; cost: number | null;
 }) {
   const app = useApp();
@@ -502,7 +515,8 @@ function ShiftEditor({ editing, setEditing, onSave, onDelete, onEndNow, onOffer,
         {editing.id && editing.until_required && editing.inProgress && <button onClick={onEndNow}>End shift now</button>}
         {editing.id && !editing.member_id && <button onClick={onOffer}>Offer to staff</button>}
         <button onClick={() => setEditing(null)}>Cancel</button>
-        <button className="primary" onClick={onSave} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        <button className={needsPublish ? '' : 'primary'} onClick={() => onSave(false)} disabled={busy}>{busy ? 'Saving…' : editing.published ? 'Save' : 'Save as draft'}</button>
+        {needsPublish && <button className="primary" onClick={() => onSave(true)} disabled={busy}>{busy ? 'Publishing…' : 'Save & publish'}</button>}
       </>}>
       <Field label="Staff member">
         <select value={editing.member_id || ''} onChange={(e) => set({ member_id: e.target.value || null })}>
@@ -511,11 +525,7 @@ function ShiftEditor({ editing, setEditing, onSave, onDelete, onEndNow, onOffer,
           {others.length > 0 && <optgroup label="Other locations">{others.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}</optgroup>}
         </select>
       </Field>
-      <Field label="Area">
-        <select value={editing.area_id} onChange={(e) => set({ area_id: e.target.value })}>
-          {areas.map((a) => <option key={a.id} value={a.id}>{a.name}{app.locations.length > 1 ? ` (${loc(a.location_id)})` : ''}</option>)}
-        </select>
-      </Field>
+      <AreaPicker areas={areas} value={editing.area_id} onChange={(id) => set({ area_id: id })} locName={loc} />
       <div className="grid2">
         <Field label="Date"><input type="date" value={editing.date} onChange={(e) => set({ date: e.target.value })} /></Field>
         <Field label="Unpaid break (minutes)"><input type="number" min={0} max={600} step={5} value={editing.break_minutes} onChange={(e) => set({ break_minutes: Number(e.target.value) })} /></Field>
@@ -533,3 +543,36 @@ function ShiftEditor({ editing, setEditing, onSave, onDelete, onEndNow, onOffer,
     </Modal>
   );
 }
+
+/** Pick where the shift is: location first, then one of its areas as big tappable tiles. */
+function AreaPicker({ areas, value, onChange, locName }: { areas: Area[]; value: string; onChange: (id: string) => void; locName: (id: string) => string | undefined }) {
+  const current = areas.find((a) => a.id === value);
+  const locIds = [...new Set(areas.map((a) => a.location_id))].sort((a, b) => (locName(a) || '').localeCompare(locName(b) || ''));
+  const [loc, setLoc] = useState(current?.location_id || locIds[0]);
+  const here = areas.filter((a) => a.location_id === loc).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0) || a.name.localeCompare(b.name));
+  const pickLoc = (id: string) => {
+    setLoc(id);
+    // Keep the same kind of area when switching location (e.g. Floor to Floor)
+    const same = areas.find((a) => a.location_id === id && a.name === current?.name);
+    const first = areas.filter((a) => a.location_id === id).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))[0];
+    if (same || first) onChange((same || first)!.id);
+  };
+  return (
+    <div className="field">
+      <span className="field-label">Where</span>
+      {locIds.length > 1 && (
+        <div className="loc-chips" role="tablist" aria-label="Location">
+          {locIds.map((id) => <button type="button" key={id} role="tab" aria-selected={id === loc} className={id === loc ? 'on' : ''} onClick={() => pickLoc(id)}>{locName(id)}</button>)}
+        </div>
+      )}
+      <div className="area-tiles" role="radiogroup" aria-label="Area">
+        {here.map((a) => (
+          <button type="button" key={a.id} role="radio" aria-checked={a.id === value} className={a.id === value ? 'on' : ''} style={{ ['--c' as string]: a.colour }} onClick={() => onChange(a.id)}>
+            <span className="dot" />{a.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
