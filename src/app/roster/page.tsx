@@ -365,7 +365,7 @@ function Roster() {
           ))}
         </div>
       </aside>
-      <div className="dweek-grid" style={{ gridTemplateColumns: `repeat(${days}, minmax(${days === 1 ? 300 : 168}px, 1fr))`, opacity: loading ? 0.6 : 1 }}>
+      <div className={`dweek-grid ${days <= 7 ? 'fit' : ''}`} style={{ gridTemplateColumns: `repeat(${days}, minmax(${days === 1 ? 300 : 168}px, 1fr))`, ['--days' as string]: days, opacity: loading ? 0.6 : 1 }}>
         {dates.map((d) => <div key={`h${d}`} className={`dday-hd ${d === todayStr ? 'today' : ''}`}>{fmtDay(d, 'EEE d')}</div>)}
         {dates.map((d) => {
           const list = cellShifts(d, () => true);

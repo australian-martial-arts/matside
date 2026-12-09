@@ -127,7 +127,7 @@ function Schedule() {
           ))}
         </>
       ) : (
-        <div className="dweek-grid sched-week" style={{ gridTemplateColumns: 'repeat(7, minmax(150px, 1fr))', opacity: loading ? 0.6 : 1 }}>
+        <div className="dweek-grid sched-week fit" style={{ gridTemplateColumns: 'repeat(7, minmax(150px, 1fr))', ['--days' as string]: 7, opacity: loading ? 0.6 : 1 }}>
           {dates.map((d) => <button key={`h${d}`} className={`dday-hd ${d === t ? 'today' : ''}`} onClick={() => { setDay(d); setMode('day'); }}>{fmtDay(d, 'EEE d')}</button>)}
           {dates.map((d) => <div key={d} className={`dday ${d === t ? 'today' : ''}`} style={{ cursor: 'default' }}>{byDay[d].map(card)}</div>)}
         </div>

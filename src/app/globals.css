@@ -472,7 +472,7 @@ input.switch:checked::after { transform: translateX(20px); }
 select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0; background-color: var(--accent-soft); color: var(--accent-strong); border-radius: 12px; font-weight: 650; width: auto; padding-right: 30px; }
 
 /* ---------- Week grid: a column per day ---------- */
-.dweek { display: grid; grid-template-columns: 220px 1fr; grid-template-rows: auto auto; background: var(--panel); border-radius: var(--radius); border: 1px solid var(--line-2); overflow: hidden; }
+.dweek { display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto auto; background: var(--panel); border-radius: var(--radius); border: 1px solid var(--line-2); overflow: hidden; }
 .dweek-side { grid-row: 1; border-right: 1px solid var(--line-2); display: flex; flex-direction: column; max-height: calc(100vh - 290px); min-height: 360px; }
 .dweek-side .search-box { margin: 10px; background: var(--bg); }
 .dweek-people { overflow-y: auto; flex: 1; }
@@ -577,3 +577,16 @@ select.view-pill { flex: 0 0 auto; max-width: 230px; min-height: 40px; border: 0
 .dshift.locked { opacity: .62; }
 .dshift .tag.lock { background: transparent; color: var(--ink-3); padding: 0; font-weight: 700; }
 .dweek-grid { grid-auto-rows: auto; }
+
+/* Roster week grows with the page so the whole page scrolls (no inner scroll box) */
+.dweek { overflow: visible; }
+.dweek-grid { max-height: none; overflow: visible; }
+.dweek-side { max-height: calc(100vh - 24px); position: sticky; top: 12px; align-self: start; }
+.dday-hd { top: 0; }
+@media (min-width: 861px) {
+  .dweek-grid.fit { grid-template-columns: repeat(var(--days), minmax(0, 1fr)) !important; }
+  .dweek-grid.fit .dshift .tm { font-size: 13px; }
+}
+@media (max-width: 860px) {
+  .dweek-grid { overflow-x: auto; }
+}
