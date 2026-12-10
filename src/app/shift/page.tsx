@@ -87,7 +87,7 @@ function ShiftDetails() {
       <div className="sheet-row"><IClock /><div><div className="sd-main">{day}</div><div className="muted">{times}{shift.until_required ? '' : ` (${len})`}</div></div></div>
       <a className="sheet-row as-link" href={mapUrl} target="_blank" rel="noreferrer"><IBuilding /><div className="grow sd-main">{place}</div><IChevron className="chev" /></a>
       <div className="sheet-row"><IPin /><div><div className="sd-main">{area?.name || 'No area'}</div><div className="muted">{times}</div></div></div>
-      {mine && <div className="sd-lessons"><ShiftLessons data={lessons} startAt={shift.start_at} tz={tz} /></div>}
+      {mine && <div className="sd-lessons"><ShiftLessons data={lessons} startAt={shift.start_at} tz={tz} area={area?.name} /></div>}
       {shift.break_minutes > 0 && <div className="sheet-row"><ICoffee /><div>{shift.break_minutes} minute break</div></div>}
       {shift.notes && <div className="sheet-row"><IInbox /><div>{shift.notes}</div></div>}
 

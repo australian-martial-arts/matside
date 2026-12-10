@@ -85,7 +85,7 @@ function Upcoming() {
               </div>
               <IChevron className="chev" />
             </Link>
-            <ShiftLessons data={lessons} startAt={s.start_at} tz={tz} />
+            <ShiftLessons data={lessons} startAt={s.start_at} tz={tz} area={area(s.area_id)} />
             </Fragment>
           ))}
         </div>

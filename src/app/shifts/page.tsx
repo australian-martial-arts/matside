@@ -110,8 +110,7 @@ function Shifts() {
                   return (
                     <div key={s.id} className="item">
                       <span className="dot" style={{ background: area(s.area_id)?.colour, width: 4, height: 34 }} />
-                      <div className="grow"><strong>{when(s)}</strong><div className="muted small">{area(s.area_id)?.name} · {loc(s.location_id)}</div>
-                        <div style={{ marginTop: 6 }}><ShiftLessons data={lessons} startAt={s.start_at} tz={biz.timezone} /></div></div>
+                      <div className="grow"><strong>{when(s)}</strong><div className="muted small">{area(s.area_id)?.name} · {loc(s.location_id)}</div></div>
                       {p ? <span className="badge warn">Requested</span> : app.can('claim_shifts') ? <button className="primary sm" disabled={busy} onClick={() => claim(s)}>Claim</button> : null}
                     </div>
                   );
@@ -131,7 +130,7 @@ function Shifts() {
                   return (
                     <div key={s.id} className="item">
                       <div className="grow"><strong>{when(s)}</strong><div className="muted small">{area(s.area_id)?.name} · {loc(s.location_id)}</div>
-                        <div style={{ marginTop: 6 }}><ShiftLessons data={lessons} startAt={s.start_at} tz={biz.timezone} /></div></div>
+                        <div style={{ marginTop: 6 }}><ShiftLessons data={lessons} startAt={s.start_at} tz={biz.timezone} area={area(s.area_id)?.name} /></div></div>
                       {p ? <><span className="badge warn">{KIND_LABEL[p.kind]}: {STATUS_LABEL[p.status].toLowerCase()}</span><button className="sm" onClick={() => cancel(p)}>Cancel</button></>
                         : !started && <>
                           {app.can('swap_shifts') && <button className="sm" onClick={() => setGive({ shift: s, to: '', note: '' })}>Offer</button>}

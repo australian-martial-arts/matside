@@ -298,7 +298,7 @@ function Me() {
                 <div className="when">{shiftText(s)}</div>
                 <div className="where">{area(s.area_id)?.name} · {biz.name} {locName(s.location_id)}{s.notes ? ` · ${s.notes}` : ''}</div>
               </Link>
-              <ShiftLessons data={lessons} startAt={s.start_at} tz={biz.timezone} />
+              <ShiftLessons data={lessons} startAt={s.start_at} tz={biz.timezone} area={area(s.area_id)?.name} />
             </Fragment>
           ))}
         </div>
