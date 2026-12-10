@@ -1,6 +1,6 @@
 // This week's lessons for each shift (AMA curriculum). AMA OS owns the data and works out the programme and week;
-// Matside only reads it, through AMA OS's own amaos-dash action with this person's own sign-in. Nothing here writes.
-import { supabase } from '@/lib/supabase';
+// Matside only reads it, through AMA OS's own amaos-dash action with this person's own sign-in (callAmaOs). Nothing here writes.
+import { callAmaOs } from '@/lib/supabase';
 
 export type Lesson = { id: number; programme: string; week: number; title: string };
 export type LessonShift = {
@@ -13,16 +13,12 @@ export type MyLessons = { ok: true; shifts: LessonShift[] } | { ok: false; off: 
 export const AMAOS_CURR_URL = 'https://ama-os.train-ama.com/#/curr';
 
 async function call(body: Record<string, unknown>): Promise<Record<string, unknown> & { ok?: boolean; off?: boolean; error?: string }> {
-  const { data, error } = await supabase.functions.invoke('amaos-dash', { body });
-  if (error) {
-    const res = (error as { context?: Response }).context;
-    if (res?.status === 401) return { ok: false, error: 'Sign in again to see this week’s lessons.' };
-    let j: { error?: string; off?: boolean } | null = null;
-    try { j = await res?.json(); } catch { /* not JSON */ }
-    if (j?.off) return { ok: false, off: true };
-    return { ok: false, error: j?.error ? String(j.error) : 'This week’s lessons could not be loaded.' };
-  }
-  return (data || { ok: false, error: 'This week’s lessons could not be loaded.' }) as Record<string, unknown> & { ok?: boolean };
+  const { status, data } = await callAmaOs(body);
+  if (status === 401) return { ok: false, error: 'Sign in again to see this week\u2019s lessons.' };
+  if (data?.off) return { ok: false, off: true };
+  if (!data) return { ok: false, error: 'This week\u2019s lessons could not be loaded.' };
+  if (!data.ok && !data.error) return { ...data, ok: false, error: 'This week\u2019s lessons could not be loaded.' };
+  return data as Record<string, unknown> & { ok?: boolean };
 }
 
 // Kept in memory for the session; each screen asks again when it opens (and shows the kept copy meanwhile).

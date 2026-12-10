@@ -1,5 +1,5 @@
 // Private lessons (AMA): AMA OS's own private lesson tables, through rs_pv_me / rs_pv_save_month
-import { supabase, errMsg } from '@/lib/supabase';
+import { supabase, errMsg, callAmaOs } from '@/lib/supabase';
 
 export type PvSlot = { date: string; from: string; to: string; school: string };
 export type PvBooking = { id: string; date: string; time: string; mins: number; school: string; type: string; family: string; student: string; mobile: string; price: number; till: number; status: string; notes: string };
@@ -19,14 +19,10 @@ export const AMAOS_AVAIL_URL = 'https://ama-os.train-ama.com/#/ihub';
 // Saving goes through AMA OS's own "save my availability" action, with this person's own sign-in,
 // so AMA OS's checks and audit log apply (AMA OS owns the private lesson tables).
 export async function saveAvailability(month: string, slots: PvSlot[]): Promise<{ ok: boolean; saved?: number; error?: string }> {
-  const { data, error } = await supabase.functions.invoke('amaos-dash', { body: { act: 'hub', body: { kind: 'myavail', act: 'savepv', month, slots } } });
-  if (error) {
-    let msg = 'AMA OS could not save this. Try again, or change your times in AMA OS.';
-    try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) msg = String(j.error); } catch { /* keep default */ }
-    return { ok: false, error: msg };
-  }
-  const r = data as { ok?: boolean; saved?: number; error?: string };
-  return r?.ok ? { ok: true, saved: r.saved } : { ok: false, error: r?.error || 'AMA OS did not save this.' };
+  const { status, data } = await callAmaOs({ act: 'hub', body: { kind: 'myavail', act: 'savepv', month, slots } });
+  if (status === 401) return { ok: false, error: 'Sign in again, then save.' };
+  if (data?.ok) return { ok: true, saved: Number(data.saved) || undefined };
+  return { ok: false, error: data?.error ? String(data.error) : 'AMA OS could not save this. Try again, or change your times in AMA OS.' };
 }
 
 export const hm12 = (hm: string) => {
