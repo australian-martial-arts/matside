@@ -8,6 +8,8 @@ import { fmtTime, localDate } from '@/lib/time';
 import { AMAOS_CURR_URL, keptLessons, lessonsFor, loadLesson, loadMyLessons, type Lesson, type LessonItem, type MyLessons } from '@/lib/curriculum';
 import { LessonBlocks, lessonInfo, lessonPages, weekDate } from '@/lib/lessonText';
 
+const CURRICULUM_START = '2027-01-04';
+
 // Loads once when a screen opens (shows the session's kept copy meanwhile). Never throws; failures leave shifts untouched.
 export function useMyLessons(): MyLessons | null {
   const [d, setD] = useState<MyLessons | null>(() => keptLessons());
@@ -35,7 +37,8 @@ export function ShiftLessons({ data, startAt, tz, area }: { data: MyLessons | nu
   const entry = lessonsFor(data, localDate(startAt, tz), fmtTime(startAt, tz));
   const keep = programmesForArea(area);
   const list = (entry?.lessons || []).filter((l) => keep(l.programme));
-  if (!entry || list.length === 0) return null;
+  // The 2027 curriculum starts Mon 4 Jan 2027: nothing shows for shifts before then
+  if (!entry || list.length === 0 || entry.early || entry.day < CURRICULUM_START) return null;
   return (
     <div className="lessons">
       {list.map((l) => (
@@ -47,7 +50,6 @@ export function ShiftLessons({ data, startAt, tz, area }: { data: MyLessons | nu
           <IChevron className="chev" />
         </button>
       ))}
-      {entry.early && <div className="muted small lesson-early">2027 curriculum starts 4 Jan</div>}
       {open && <LessonSheet lesson={open} onClose={() => setOpen(null)} />}
     </div>
   );
