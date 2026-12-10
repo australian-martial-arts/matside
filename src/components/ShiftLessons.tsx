@@ -2,6 +2,7 @@
 // "This week's lesson" cards under a shift, and the full lesson view. Read-only; data from AMA OS (see lib/curriculum).
 // Looks like AMA OS's Curriculum screen (ama-os site/curriculum.js).
 import { useEffect, useMemo, useState } from 'react';
+import { useApp } from '@/lib/app';
 import { IChevron, IClose } from '@/components/Icons';
 import { fmtTime, localDate } from '@/lib/time';
 import { AMAOS_CURR_URL, keptLessons, lessonsFor, loadLesson, loadMyLessons, type Lesson, type LessonItem, type MyLessons } from '@/lib/curriculum';
@@ -38,7 +39,9 @@ export function ShiftLessons({ data, startAt, tz, area }: { data: MyLessons | nu
   return (
     <div className="lessons">
       {list.map((l) => (
-        <button key={l.id} className="lesson-card" onClick={() => setOpen(l)}>
+        <button key={l.id} className={`lesson-card ${l.thumb ? 'has-th' : ''}`} onClick={() => setOpen(l)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {l.thumb && <img className="lesson-th" src={l.thumb} alt="" loading="lazy" draggable={false} onContextMenu={(e) => e.preventDefault()} />}
           <span className="lesson-k">{l.programme} · Week {l.week}</span>
           <span className="lesson-t">{l.title}</span>
           <IChevron className="chev" />
@@ -54,6 +57,9 @@ export function LessonSheet({ lesson, onClose }: { lesson: Lesson; onClose: () =
   const [item, setItem] = useState<LessonItem | null>(null);
   const [err, setErr] = useState('');
   const [page, setPage] = useState(0);
+  const [textMode, setTextMode] = useState(false);
+  const app = useApp();
+  const mark = useMemo(() => watermark(`${app.me?.display_name || 'AMA staff'} · AMA`), [app.me?.display_name]);
   useEffect(() => { loadLesson(lesson.id).then((r) => { if (r.ok) setItem(r.item); else setErr(r.error); }); }, [lesson.id]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -79,13 +85,30 @@ export function LessonSheet({ lesson, onClose }: { lesson: Lesson; onClose: () =
           {info.skill && <p className="ls-m"><b>Main skill:</b> {info.skill}</p>}
           {info.mission && <div className="ls-quote">&ldquo;{info.mission}&rdquo;</div>}
         </div>
-        {err ? <p className="muted">{err}</p> : !item ? <p className="muted">Opening…</p> : (
+        {err ? <p className="muted">{err}</p> : !item ? <p className="muted">Opening…</p> : (item.pages?.length && !textMode) ? (
           <>
-            {pg.length > 1 && (
+            <div className="ls-pages"><button className="ls-tab ls-mode" onClick={() => setTextMode(true)}>Text version</button></div>
+            <div className="ls-pgs">
+              {item.pages.map((u, i) => (
+                <figure key={u + i} className="ls-pgwrap">
+                  <figcaption className="muted small">Page {i + 1} of {item.pages!.length}</figcaption>
+                  <div className="ls-pg">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={u} alt={`${title}, page ${i + 1}`} loading="lazy" draggable={false} onContextMenu={(e) => e.preventDefault()} />
+                    <div className="ls-wm" style={{ backgroundImage: mark }} aria-hidden="true" />
+                  </div>
+                </figure>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            {(pg.length > 1 || item.pages?.length) ? (
               <div className="ls-pages" role="tablist">
-                {pg.map((p, i) => <button key={i} role="tab" aria-selected={i === page} className={`ls-tab ${i === page ? 'on' : ''}`} onClick={() => setPage(i)}>{p.name}</button>)}
+                {pg.length > 1 && pg.map((p, i) => <button key={i} role="tab" aria-selected={i === page} className={`ls-tab ${i === page ? 'on' : ''}`} onClick={() => setPage(i)}>{p.name}</button>)}
+                {item.pages?.length ? <button className="ls-tab ls-mode" onClick={() => setTextMode(false)}>Designed pages</button> : null}
               </div>
-            )}
+            ) : null}
             <div className="ls-body">{cur ? <LessonBlocks lines={cur.lines} setup={/set-?up/i.test(cur.name)} /> : null}</div>
             {pg.length > 1 && page < pg.length - 1 && (
               <button className="ls-next" onClick={() => { setPage(page + 1); document.querySelector('.lesson-scroll')?.scrollTo({ top: 0 }); }}>Next: {pg[page + 1].name}</button>
@@ -96,4 +119,11 @@ export function LessonSheet({ lesson, onClose }: { lesson: Lesson; onClose: () =
       </div>
     </div>
   );
+}
+
+// The viewer's name laid faintly across each designed page, as AMA OS does
+function watermark(text: string) {
+  const esc = text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><text x="20" y="120" transform="rotate(-24 160 100)" font-family="Arial" font-size="20" font-weight="700" fill="#000">${esc}</text></svg>`;
+  return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
 }

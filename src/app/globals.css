@@ -727,11 +727,15 @@ a.cal-opt.disabled { opacity: .5; pointer-events: none; }
 .pv-err a { font-weight: 600; }
 
 /* This week's lesson (AMA curriculum), styled like AMA OS's Curriculum screen */
-.lessons { display: grid; gap: 8px; padding: 2px 0 12px; }
-.lesson-card { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: center; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); color: var(--ink); font: inherit; min-height: 56px; box-shadow: none; }
+.lessons { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 2px 0 12px; min-width: 0; }
+.lesson-card { box-sizing: border-box; max-width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: center; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); color: var(--ink); font: inherit; min-height: 56px; box-shadow: none; }
 .lesson-card:hover { border-color: var(--accent); }
 .lesson-k { grid-column: 1; font-size: 11px; font-weight: 700; line-height: 1.2; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px; }
 .lesson-t { grid-column: 1; font-size: 16px; font-weight: 700; line-height: 1.25; }
+.lesson-card.has-th { grid-template-columns: 96px minmax(0, 1fr) auto; column-gap: 12px; padding: 10px 12px 10px 10px; }
+.lesson-th { grid-column: 1; grid-row: 1 / span 2; width: 96px; height: 54px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.lesson-card.has-th .lesson-k, .lesson-card.has-th .lesson-t { grid-column: 2; }
+.lesson-card.has-th .chev { grid-column: 3; }
 .lesson-card .chev { grid-column: 2; grid-row: 1 / span 2; width: 18px; height: 18px; color: var(--ink-3); }
 .lesson-early, .lesson-note { padding: 0 2px; }
 .lesson-note { margin: 4px 0 8px; }
@@ -758,3 +762,14 @@ a.cal-opt.disabled { opacity: .5; pointer-events: none; }
 .ls-next { width: 100%; margin-top: 12px; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; font-weight: 600; min-height: 46px; }
 .lesson-link { display: inline-block; font-weight: 600; padding: 14px 0 4px; }
 .sd-lessons { padding: 4px 0 0 34px; }
+
+.ls-mode { margin-left: auto; }
+.ls-pgs { display: flex; flex-direction: column; gap: 14px; }
+.ls-pgwrap { margin: 0; display: grid; gap: 6px; }
+.ls-pg { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .06); }
+.ls-pg img { display: block; width: 100%; height: auto; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.ls-wm { position: absolute; inset: 0; pointer-events: none; opacity: .07; background-repeat: repeat; }
+.lesson-card { position: relative; padding-right: 38px !important; grid-template-columns: minmax(0, 1fr) !important; }
+.lesson-card.has-th { grid-template-columns: 96px minmax(0, 1fr) !important; }
+.lesson-card .chev { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
+.lesson-card, .lesson-card .lesson-t { white-space: normal; overflow-wrap: anywhere; }

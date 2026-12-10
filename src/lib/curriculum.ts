@@ -2,12 +2,12 @@
 // Matside only reads it, through AMA OS's own amaos-dash action with this person's own sign-in (callAmaOs). Nothing here writes.
 import { callAmaOs } from '@/lib/supabase';
 
-export type Lesson = { id: number; programme: string; week: number; title: string };
+export type Lesson = { id: number; programme: string; week: number; title: string; thumb?: string };
 export type LessonShift = {
   day: string; label: string; when: string; school: string; area: string;
   progs: string[]; classes: string[]; guess: boolean; week: number; early: boolean; lessons: Lesson[];
 };
-export type LessonItem = { id: number; programme: string; kind: string; month: number; week: number; title: string; body: string };
+export type LessonItem = { id: number; programme: string; kind: string; month: number; week: number; title: string; body: string; pages?: string[]; thumb?: string };
 export type MyLessons = { ok: true; shifts: LessonShift[] } | { ok: false; off: true } | { ok: false; off?: false; error: string };
 
 export const AMAOS_CURR_URL = 'https://ama-os.train-ama.com/#/curr';
