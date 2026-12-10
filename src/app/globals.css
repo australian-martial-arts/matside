@@ -696,3 +696,30 @@ a.cal-opt.disabled { opacity: .5; pointer-events: none; }
 .more-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 190px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop); padding: 6px; z-index: 30; }
 .more-menu button { width: 100%; justify-content: flex-start; background: none; border: 0; min-height: 40px; border-radius: 10px; font-weight: 550; }
 .more-menu button:hover { background: var(--panel-2); }
+
+/* Private lessons */
+.pv-page { max-width: 640px; margin: 0 auto; }
+.pv-card { margin-bottom: 14px; }
+.pv-card h3 { margin: 0; font-size: 16.5px; }
+.pv-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--line-2); }
+.pv-book { display: flex; align-items: flex-start; gap: 10px; padding: 11px 0; border-top: 1px solid var(--line-2); }
+.pv-card h3 + .pv-book { margin-top: 8px; }
+.pv-book .when { font-weight: 600; font-size: 15.5px; }
+.pv-book .where { color: var(--ink-3); font-size: 13.5px; }
+.pv-day { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+.pv-date { width: 84px; flex: none; font-weight: 600; padding-top: 7px; }
+.pv-slot { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 2px 0; }
+.pv-time { white-space: nowrap; font-weight: 550; }
+.pv-day .grow { min-width: 0; }
+.pv-weekly { display: flex; align-items: center; gap: 10px; font-size: 14.5px; }
+.pv-weekly input { width: 20px; height: 20px; flex: none; margin: 0; }
+.pv-slot .icon-btn.sm { width: 36px; height: 36px; margin-left: auto; background: var(--panel-2); color: var(--ink-2); flex: none; }
+.pv-slot .icon-btn.sm svg { width: 18px !important; height: 18px !important; }
+.pv-addbtn { display: flex; align-items: center; gap: 8px; margin-top: 12px; width: 100%; justify-content: center; background: var(--accent-soft); color: var(--accent-strong); border: 0; font-weight: 600; }
+.pv-addbtn svg { width: 18px; height: 18px; }
+.pv-add { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--panel-2); display: grid; gap: 10px; }
+.pv-add-grid { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+.pv-add-grid label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-3); }
+.pv-add-grid label:nth-child(4) { grid-column: 1 / -1; }
+.pv-save { width: 100%; margin-top: 12px; }
+@media (max-width: 420px) { .pv-add-grid { grid-template-columns: 1fr 1fr; } .pv-add-grid label:first-child { grid-column: 1 / -1; } }

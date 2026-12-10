@@ -139,7 +139,7 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
           <div className="links"><button className="sm" onClick={() => setSheet(true)}>Account</button><button className="sm" onClick={signOut}>Sign out</button></div>
         </div>
       </aside>
-      <main className={`main ${tabTitle ? "has-tab-title" : ""} ${['/shift', '/upcoming'].includes(path.replace(/\/$/, '')) ? 'sub-page' : ''}`}>
+      <main className={`main ${tabTitle ? "has-tab-title" : ""} ${['/shift', '/upcoming', '/privates'].includes(path.replace(/\/$/, '')) ? 'sub-page' : ''}`}>
         <div className={`topbar ${tabTitle ? 'with-title' : ''}`}>
           <div className="biz-title">
             {tabTitle && <h1 className="tb-title">{tabTitle}</h1>}

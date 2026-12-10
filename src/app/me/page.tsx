@@ -8,6 +8,7 @@ import { InstallCard } from '@/components/Pwa';
 import { Lights, Snow } from '@/components/Festive';
 import { useFestive } from '@/lib/festive';
 import { CameraCapture } from '@/components/CameraCapture';
+import { PrivatesCard } from '@/components/PrivatesCard';
 import { IClock, IBuilding, IPin, ICoffee, IClose, ISearch } from '@/components/Icons';
 import { useOnboarding } from '@/components/Onboarding';
 import { IChevron, IChevronDown, ICalendar, IUmbrella, IStar, IInbox, IDoc } from '@/components/Icons';
@@ -299,6 +300,8 @@ function Me() {
         <Link href="/shifts/#open" className="linkrow">Available shifts{openCount > 0 && <span className="pill-count" style={{ marginLeft: 'auto' }}>{openCount}</span>}<IChevron className="chev" style={{ marginLeft: openCount ? 6 : 'auto' }} /></Link>
         <Link href="/my-timesheets/" className="linkrow">My timesheets<IChevron className="chev" /></Link>
       </div>
+
+      <PrivatesCard />
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="card-title"><span className="tile red"><IUmbrella /></span><h2>Time off</h2>{app.can('request_leave') && <Link href="/leave/?new=1" style={{ fontWeight: 600 }}>Add leave</Link>}</div>
