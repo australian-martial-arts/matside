@@ -1,5 +1,5 @@
-// Private lessons (AMA): data comes from the hub through the rs-privates function
-import { supabase } from '@/lib/supabase';
+// Private lessons (AMA): AMA OS's own private lesson tables, through rs_pv_me / rs_pv_save_month
+import { supabase, errMsg } from '@/lib/supabase';
 
 export type PvSlot = { date: string; from: string; to: string; school: string };
 export type PvBooking = { id: string; date: string; time: string; mins: number; school: string; type: string; family: string; student: string; mobile: string; price: number; till: number; status: string; notes: string };
@@ -9,20 +9,12 @@ export type PvData = {
 };
 
 export async function loadPrivates(businessId: string): Promise<PvData> {
-  const { data, error } = await supabase.functions.invoke('rs-privates', { body: { business_id: businessId } });
-  if (error) return { ok: false, on: false, instructor: null, error: 'Could not load private lessons' };
+  const { data, error } = await supabase.rpc('rs_pv_me', { p_business: businessId });
+  if (error) return { ok: false, on: false, instructor: null, error: errMsg(error) };
   return data as PvData;
 }
 
-export async function saveAvailability(businessId: string, month: string, slots: PvSlot[]) {
-  const { data, error } = await supabase.functions.invoke('rs-privates', { body: { business_id: businessId, act: 'save', month, slots } });
-  if (error) {
-    let msg = 'Could not save. Try again.';
-    try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) msg = j.error; } catch { /* keep default */ }
-    return { ok: false, error: msg };
-  }
-  return data as { ok: boolean; saved: number; error?: string };
-}
+export const AMAOS_AVAIL_URL = 'https://ama-os.train-ama.com/#/ihub';
 
 export const hm12 = (hm: string) => {
   const [h, m] = hm.split(':').map(Number);

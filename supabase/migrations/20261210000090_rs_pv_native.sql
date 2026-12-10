@@ -1,0 +1,6 @@
+-- Matside private lessons read AMA OS's own tables (ama_os.pv_instructors, pv_avail, pv_bookings). Applied live:
+--   public.rs_pv_instructor(member) : which instructor a Matside member is (mobile, then first name). Not callable by users.
+--   public.rs_pv_me(business)       : the signed-in instructor's availability (this month and next) and booked lessons.
+--   public.rs_pv_bookings_for(member): booked lessons for the calendar feed (service role only).
+-- Changing availability stays in AMA OS (Instructor Hub > My availability), which owns these tables.
+-- (An earlier public.rs_pv_save_month was dropped: AMA OS tables belong to ama_os_app, so changes go through AMA OS.)

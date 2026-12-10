@@ -28,7 +28,7 @@ export function PrivatesCard() {
         </Link>
       ) : <div className="muted" style={{ padding: '10px 0' }}>No private lessons booked.</div>}
       <Link href="/privates/" className="linkrow">Booked lessons{books.length > 0 && <span className="pill-count" style={{ marginLeft: 'auto' }}>{books.length}</span>}<IChevron className="chev" style={{ marginLeft: books.length ? 6 : 'auto' }} /></Link>
-      <Link href="/privates/" className="linkrow">Set availability{!nextSet && nextMonth && <span className="badge warn" style={{ marginLeft: 'auto' }}>{fmtDay(`${nextMonth}-01`, 'MMMM')} not set</span>}<IChevron className="chev" style={{ marginLeft: !nextSet && nextMonth ? 6 : 'auto' }} /></Link>
+      <Link href="/privates/" className="linkrow">My availability{!nextSet && nextMonth && <span className="badge warn" style={{ marginLeft: 'auto' }}>{fmtDay(`${nextMonth}-01`, 'MMMM')} not set</span>}<IChevron className="chev" style={{ marginLeft: !nextSet && nextMonth ? 6 : 'auto' }} /></Link>
     </div>
   );
 }
