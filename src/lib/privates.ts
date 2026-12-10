@@ -16,6 +16,19 @@ export async function loadPrivates(businessId: string): Promise<PvData> {
 
 export const AMAOS_AVAIL_URL = 'https://ama-os.train-ama.com/#/ihub';
 
+// Saving goes through AMA OS's own "save my availability" action, with this person's own sign-in,
+// so AMA OS's checks and audit log apply (AMA OS owns the private lesson tables).
+export async function saveAvailability(month: string, slots: PvSlot[]): Promise<{ ok: boolean; saved?: number; error?: string }> {
+  const { data, error } = await supabase.functions.invoke('amaos-dash', { body: { act: 'hub', body: { kind: 'myavail', act: 'savepv', month, slots } } });
+  if (error) {
+    let msg = 'AMA OS could not save this. Try again, or change your times in AMA OS.';
+    try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) msg = String(j.error); } catch { /* keep default */ }
+    return { ok: false, error: msg };
+  }
+  const r = data as { ok?: boolean; saved?: number; error?: string };
+  return r?.ok ? { ok: true, saved: r.saved } : { ok: false, error: r?.error || 'AMA OS did not save this.' };
+}
+
 export const hm12 = (hm: string) => {
   const [h, m] = hm.split(':').map(Number);
   return `${(h % 12) || 12}:${String(m).padStart(2, '0')}${h < 12 ? 'am' : 'pm'}`;

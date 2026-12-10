@@ -723,3 +723,5 @@ a.cal-opt.disabled { opacity: .5; pointer-events: none; }
 .pv-add-grid label:nth-child(4) { grid-column: 1 / -1; }
 .pv-save { width: 100%; margin-top: 12px; }
 @media (max-width: 420px) { .pv-add-grid { grid-template-columns: 1fr 1fr; } .pv-add-grid label:first-child { grid-column: 1 / -1; } }
+.pv-err { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border-left: 3px solid var(--warn, #E5A23B); font-size: 14px; }
+.pv-err a { font-weight: 600; }
