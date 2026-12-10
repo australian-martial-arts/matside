@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, Fragment } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Shell } from '@/components/Shell';
@@ -9,6 +9,7 @@ import { Lights, Snow } from '@/components/Festive';
 import { useFestive } from '@/lib/festive';
 import { CameraCapture } from '@/components/CameraCapture';
 import { PrivatesCard } from '@/components/PrivatesCard';
+import { LessonsNote, ShiftLessons, useMyLessons } from '@/components/ShiftLessons';
 import { IClock, IBuilding, IPin, ICoffee, IClose, ISearch } from '@/components/Icons';
 import { useOnboarding } from '@/components/Onboarding';
 import { IChevron, IChevronDown, ICalendar, IUmbrella, IStar, IInbox, IDoc } from '@/components/Icons';
@@ -58,6 +59,7 @@ function Me() {
   const [askBreak, setAskBreak] = useState(false);
   const [sheet, setSheet] = useState(false);
   const router = useRouter();
+  const lessons = useMyLessons();
   const [cam, setCam] = useState<{ title: string; logo: boolean; resolve: (p: string | null) => void } | null>(null);
   /** Opens the camera (3, 2, 1) when the location needs a photo. Returns undefined when no photo is needed, null if cancelled. */
   const photoFor = (locId: string | null | undefined, kind: 'in' | 'out') => {
@@ -289,11 +291,15 @@ function Me() {
           {unconfirmed.length > 0 && <button className="primary sm" onClick={confirmAll}>Confirm {unconfirmed.length}</button>}</div>
         <div style={{ marginTop: 6 }}>
           {upcoming.length === 0 && <div className="muted" style={{ padding: '10px 0' }}>No upcoming shifts published yet.</div>}
+          <LessonsNote data={lessons} />
           {upcoming.slice(0, 3).map((s) => (
-            <Link key={s.id} href={`/shift/?id=${s.id}`} className="shift-line" style={{ display: 'block', color: 'inherit' }}>
-              <div className="when">{shiftText(s)}</div>
-              <div className="where">{area(s.area_id)?.name} · {biz.name} {locName(s.location_id)}{s.notes ? ` · ${s.notes}` : ''}</div>
-            </Link>
+            <Fragment key={s.id}>
+              <Link href={`/shift/?id=${s.id}`} className="shift-line" style={{ display: 'block', color: 'inherit' }}>
+                <div className="when">{shiftText(s)}</div>
+                <div className="where">{area(s.area_id)?.name} · {biz.name} {locName(s.location_id)}{s.notes ? ` · ${s.notes}` : ''}</div>
+              </Link>
+              <ShiftLessons data={lessons} startAt={s.start_at} tz={biz.timezone} />
+            </Fragment>
           ))}
         </div>
         <Link href="/upcoming/" className="linkrow">All upcoming shifts<span className="pill-count" style={{ marginLeft: 'auto' }}>{upcoming.length}</span><IChevron className="chev" style={{ marginLeft: 6 }} /></Link>

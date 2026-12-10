@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { Shell } from '@/components/Shell';
+import { LessonsNote, ShiftLessons, useMyLessons } from '@/components/ShiftLessons';
 import { Empty, Field, Modal } from '@/components/ui';
 import { useApp } from '@/lib/app';
 import { supabase, errMsg } from '@/lib/supabase';
@@ -20,6 +21,7 @@ const STATUS_LABEL: Record<ShiftRequest['status'], string> = {
 function Shifts() {
   const app = useApp();
   const biz = app.business!;
+  const lessons = useMyLessons();
   const tz = biz.timezone;
   const me = app.me;
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -108,7 +110,8 @@ function Shifts() {
                   return (
                     <div key={s.id} className="item">
                       <span className="dot" style={{ background: area(s.area_id)?.colour, width: 4, height: 34 }} />
-                      <div className="grow"><strong>{when(s)}</strong><div className="muted small">{area(s.area_id)?.name} · {loc(s.location_id)}</div></div>
+                      <div className="grow"><strong>{when(s)}</strong><div className="muted small">{area(s.area_id)?.name} · {loc(s.location_id)}</div>
+                        <div style={{ marginTop: 6 }}><ShiftLessons data={lessons} startAt={s.start_at} tz={biz.timezone} /></div></div>
                       {p ? <span className="badge warn">Requested</span> : app.can('claim_shifts') ? <button className="primary sm" disabled={busy} onClick={() => claim(s)}>Claim</button> : null}
                     </div>
                   );
@@ -119,6 +122,7 @@ function Shifts() {
 
           <div className="card">
             <h2>My upcoming shifts</h2>
+            <LessonsNote data={lessons} />
             {mine.length === 0 ? <Empty>No upcoming shifts.</Empty> : (
               <div className="list">
                 {mine.map((s) => {
@@ -126,7 +130,8 @@ function Shifts() {
                   const started = s.start_at <= new Date().toISOString();
                   return (
                     <div key={s.id} className="item">
-                      <div className="grow"><strong>{when(s)}</strong><div className="muted small">{area(s.area_id)?.name} · {loc(s.location_id)}</div></div>
+                      <div className="grow"><strong>{when(s)}</strong><div className="muted small">{area(s.area_id)?.name} · {loc(s.location_id)}</div>
+                        <div style={{ marginTop: 6 }}><ShiftLessons data={lessons} startAt={s.start_at} tz={biz.timezone} /></div></div>
                       {p ? <><span className="badge warn">{KIND_LABEL[p.kind]}: {STATUS_LABEL[p.status].toLowerCase()}</span><button className="sm" onClick={() => cancel(p)}>Cancel</button></>
                         : !started && <>
                           {app.can('swap_shifts') && <button className="sm" onClick={() => setGive({ shift: s, to: '', note: '' })}>Offer</button>}

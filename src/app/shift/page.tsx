@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Shell } from '@/components/Shell';
 import { IBack, IBuilding, IChevron, IClock, ICoffee, IInbox, IPin, IShare } from '@/components/Icons';
 import { OfferModal, SwapModal } from '@/components/ShiftActions';
+import { ShiftLessons, useMyLessons } from '@/components/ShiftLessons';
 import { useApp } from '@/lib/app';
 import { supabase, errMsg } from '@/lib/supabase';
 import { fmtDay, fmtTime, localDate } from '@/lib/time';
@@ -24,6 +25,7 @@ function ShiftDetails() {
   const [menu, setMenu] = useState(false);
   const [modal, setModal] = useState<'offer' | 'swap' | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const lessons = useMyLessons();
 
   useEffect(() => { setId(new URLSearchParams(window.location.search).get('id')); }, []);
   const load = useCallback(async () => {
@@ -85,6 +87,7 @@ function ShiftDetails() {
       <div className="sheet-row"><IClock /><div><div className="sd-main">{day}</div><div className="muted">{times}{shift.until_required ? '' : ` (${len})`}</div></div></div>
       <a className="sheet-row as-link" href={mapUrl} target="_blank" rel="noreferrer"><IBuilding /><div className="grow sd-main">{place}</div><IChevron className="chev" /></a>
       <div className="sheet-row"><IPin /><div><div className="sd-main">{area?.name || 'No area'}</div><div className="muted">{times}</div></div></div>
+      {mine && <div className="sd-lessons"><ShiftLessons data={lessons} startAt={shift.start_at} tz={tz} /></div>}
       {shift.break_minutes > 0 && <div className="sheet-row"><ICoffee /><div>{shift.break_minutes} minute break</div></div>}
       {shift.notes && <div className="sheet-row"><IInbox /><div>{shift.notes}</div></div>}
 

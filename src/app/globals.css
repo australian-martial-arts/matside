@@ -725,3 +725,17 @@ a.cal-opt.disabled { opacity: .5; pointer-events: none; }
 @media (max-width: 420px) { .pv-add-grid { grid-template-columns: 1fr 1fr; } .pv-add-grid label:first-child { grid-column: 1 / -1; } }
 .pv-err { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border-left: 3px solid var(--warn, #E5A23B); font-size: 14px; }
 .pv-err a { font-weight: 600; }
+
+/* This week's lesson (AMA curriculum) */
+.lessons { display: grid; gap: 6px; padding: 0 0 10px; }
+.lesson-row { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center; text-align: left; width: 100%; padding: 8px 10px; border-radius: 10px; background: var(--panel-2); border: 0; color: var(--ink); min-height: 44px; font-weight: 400; }
+.lesson-row:hover { background: var(--line-2); }
+.lesson-kicker { grid-column: 1; font-size: 12px; color: var(--ink-3); }
+.lesson-main { grid-column: 1; font-size: 14px; line-height: 1.35; }
+.lesson-row .chev { grid-column: 2; grid-row: 1 / span 2; width: 16px; height: 16px; color: var(--ink-3); }
+.lesson-early, .lesson-note { padding: 0 2px; }
+.lesson-note { margin: 4px 0 8px; }
+.lesson-title { margin: 0 0 2px; font-size: 19px; line-height: 1.25; }
+.lesson-body { white-space: pre-wrap; line-height: 1.55; font-size: 15px; overflow-wrap: anywhere; }
+.lesson-link { font-weight: 600; padding: 8px 0 4px; }
+.sd-lessons { padding: 4px 0 0 34px; }

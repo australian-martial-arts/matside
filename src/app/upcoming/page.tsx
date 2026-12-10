@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
+import { LessonsNote, ShiftLessons, useMyLessons } from '@/components/ShiftLessons';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Shell } from '@/components/Shell';
@@ -35,6 +36,7 @@ function Upcoming() {
   const me = app.me;
   const [shifts, setShifts] = useState<Shift[] | null>(null);
   const [menu, setMenu] = useState(false);
+  const lessons = useMyLessons();
   const [cal, setCal] = useState(false);
 
   useEffect(() => {
@@ -69,18 +71,22 @@ function Upcoming() {
         </div>
       </div>
       {cal && <CalendarSheet onClose={() => setCal(false)} />}
+      <LessonsNote data={lessons} />
       {shifts && groups.length === 0 && <p className="muted">No upcoming shifts published yet.</p>}
       {groups.map((g) => (
         <div key={g.start} className="card week-card">
           <div className="wk-head"><h3>{weekLabel(g.start, thisWeek)}</h3><span className="muted">{hrs(g.mins)}</span></div>
           {g.items.map((s) => (
-            <Link key={s.id} href={`/shift/?id=${s.id}`} className="shift-line row-link">
+            <Fragment key={s.id}>
+            <Link href={`/shift/?id=${s.id}`} className="shift-line row-link">
               <div className="grow">
                 <div className="when">{fmtDay(localDate(s.start_at, tz), 'EEE d MMM')}, {fmtTime(s.start_at, tz)} – {s.until_required ? 'until required' : fmtTime(s.end_at, tz)}</div>
                 <div className="where">{area(s.area_id)} · {biz.name} {locName(s.location_id)}</div>
               </div>
               <IChevron className="chev" />
             </Link>
+            <ShiftLessons data={lessons} startAt={s.start_at} tz={tz} />
+            </Fragment>
           ))}
         </div>
       ))}
