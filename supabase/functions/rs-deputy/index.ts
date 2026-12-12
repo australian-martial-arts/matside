@@ -186,6 +186,21 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
       confirmed_at: r.Published && memOf(r.Employee) ? (r.Modified || r.Created) : null, late_alerted_at: new Date().toISOString() });
   }
   await chunked(shiftRows, async (c) => { await must(db.from('rs_shifts').upsert(c, { onConflict: 'id' }), 'save shifts'); });
+  // Deputy is the source of truth: future shifts Deputy no longer has are removed (deleted or recreated there).
+  // Past shifts are kept for history, and so is any shift with a timesheet or a swap/offer request attached.
+  if (opts.remove_missing !== false) {
+    const keep = new Set(shiftRows.map((r) => r.id as string));
+    const future = await must(db.from('rs_shifts').select('id').eq('business_id', biz).gt('start_at', new Date().toISOString()), 'future shifts') as Row[];
+    const gone = future.map((r) => r.id as string).filter((id) => !keep.has(id));
+    const held = new Set<string>();
+    await chunked(gone, async (c) => {
+      for (const t of await must(db.from('rs_timesheets').select('shift_id').in('shift_id', c), 'linked timesheets') as Row[]) held.add(t.shift_id as string);
+      for (const q of await must(db.from('rs_shift_requests').select('shift_id').in('shift_id', c), 'linked requests') as Row[]) held.add(q.shift_id as string);
+    }, 100);
+    const del = gone.filter((id) => !held.has(id));
+    await chunked(del, async (c) => { await must(db.from('rs_shifts').delete().in('id', c), 'remove shifts'); }, 100);
+    log.shifts_removed = del.length; log.shifts_kept_linked = gone.length - del.length;
+  }
   const shiftArea = new Map(shiftRows.map((r) => [r.id, r.area_id]));
   await flushMap();
   log.shifts = shiftRows.length;
