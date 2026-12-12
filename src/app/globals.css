@@ -773,3 +773,13 @@ a.cal-opt.disabled { opacity: .5; pointer-events: none; }
 .lesson-card.has-th { grid-template-columns: 96px minmax(0, 1fr) !important; }
 .lesson-card .chev { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
 .lesson-card, .lesson-card .lesson-t { white-space: normal; overflow-wrap: anywhere; }
+
+/* Leave balances on People */
+.lb-list { display: grid; gap: 8px; }
+.lb-row { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--panel); }
+.lb-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.lb-name { font-weight: 600; }
+.lb-bal { font-weight: 700; font-variant-numeric: tabular-nums; }
+.lb-bal.neg { color: var(--danger, #d64545); }
+.lb-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.lb-edit .field { margin: 0; }

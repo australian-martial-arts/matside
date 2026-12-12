@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Shell } from '@/components/Shell';
 import { Empty, Field, Modal } from '@/components/ui';
 import { MemberQuals } from '@/components/Quals';
@@ -296,37 +296,65 @@ function People() {
   );
 }
 
+type LeaveCalc = { opening: number; as_of: string | null; accrued: number; taken: number; balance: number };
+
+// Leave entitlements: managers enter the starting balance from payroll (as at a date); Matside adds leave
+// earned on approved hours since then and takes off approved leave (rs_leave_calc).
 function LeaveBalances({ memberId, employmentType }: { memberId: string; employmentType: string }) {
   const app = useApp();
   const [types, setTypes] = useState<LeaveType[]>([]);
-  const [bal, setBal] = useState<Record<string, string>>({});
+  const [calc, setCalc] = useState<Record<string, LeaveCalc>>({});
+  const [open, setOpen] = useState<Record<string, { hours: string; as_of: string }>>({});
   const [dirty, setDirty] = useState(false);
-  useEffect(() => {
-    Promise.all([
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    const [t, o] = await Promise.all([
       supabase.from('rs_leave_types').select('*').eq('business_id', app.business!.id).eq('paid', true).eq('archived', false).order('sort_order'),
-      supabase.from('rs_leave_balances').select('leave_type_id, hours').eq('member_id', memberId),
-    ]).then(([t, b]) => {
-      setTypes(((t.data || []) as LeaveType[]).filter((x) => x.applies_to.includes(employmentType)));
-      setBal(Object.fromEntries((b.data || []).map((x: { leave_type_id: string; hours: number }) => [x.leave_type_id, String(Math.round(Number(x.hours) * 100) / 100)])));
-    });
+      supabase.from('rs_leave_openings').select('leave_type_id, hours, as_of').eq('member_id', memberId),
+    ]);
+    const list = ((t.data || []) as LeaveType[]).filter((x) => x.applies_to.includes(employmentType) && (x.accrues_per_hour > 0 || (o.data || []).some((r: { leave_type_id: string }) => r.leave_type_id === x.id)));
+    setTypes(list);
+    setOpen(Object.fromEntries((o.data || []).map((r: { leave_type_id: string; hours: number; as_of: string }) => [r.leave_type_id, { hours: String(Number(r.hours)), as_of: r.as_of }])));
+    const res = await Promise.all(list.map((x) => supabase.rpc('rs_leave_calc', { p_member: memberId, p_type: x.id })));
+    setCalc(Object.fromEntries(list.map((x, i) => [x.id, ((res[i].data || [])[0] || { opening: 0, as_of: null, accrued: 0, taken: 0, balance: 0 }) as LeaveCalc])));
+    setDirty(false);
   }, [memberId, employmentType, app.business]);
+  useEffect(() => { load(); }, [load]);
   if (!types.length) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const set = (id: string, k: 'hours' | 'as_of', v: string) => { setOpen({ ...open, [id]: { hours: open[id]?.hours ?? '0', as_of: open[id]?.as_of ?? today, [k]: v } }); setDirty(true); };
   const save = async () => {
-    const rows = types.map((t) => ({ member_id: memberId, leave_type_id: t.id, business_id: app.business!.id, hours: Number(bal[t.id] || 0), updated_at: new Date().toISOString() }));
-    const { error } = await supabase.from('rs_leave_balances').upsert(rows);
-    if (error) app.toast(errMsg(error), 'error'); else { app.toast('Leave balances saved'); setDirty(false); }
+    setBusy(true);
+    const rows = Object.entries(open).filter(([, v]) => v.as_of).map(([leave_type_id, v]) => ({ member_id: memberId, leave_type_id, business_id: app.business!.id, hours: Number(v.hours) || 0, as_of: v.as_of, set_at: new Date().toISOString() }));
+    const { error } = await supabase.from('rs_leave_openings').upsert(rows);
+    setBusy(false);
+    if (error) { app.toast(errMsg(error), 'error'); return; }
+    app.toast('Starting balances saved');
+    load();
   };
+  const h = (n: number) => (Math.round(Number(n) * 100) / 100).toLocaleString('en-AU', { maximumFractionDigits: 2 });
   return (
     <div>
       <div className="small" style={{ fontWeight: 500, color: 'var(--ink-2)', marginBottom: 6 }}>Leave balances (hours)</div>
-      <div className="row" style={{ alignItems: 'flex-end' }}>
-        {types.map((t) => (
-          <label key={t.id} className="field" style={{ width: 150 }}>{t.name}
-            <input type="number" step="0.01" value={bal[t.id] ?? '0'} onChange={(e) => { setBal({ ...bal, [t.id]: e.target.value }); setDirty(true); }} />
-          </label>
-        ))}
-        {dirty && <button type="button" onClick={save}>Save balances</button>}
+      <div className="lb-list">
+        {types.map((t) => {
+          const c = calc[t.id]; const o = open[t.id];
+          return (
+            <div key={t.id} className="lb-row">
+              <div className="lb-head">
+                <span className="lb-name">{t.name}</span>
+                <span className={`lb-bal ${c && c.balance < 0 ? 'neg' : ''}`}>{c ? h(c.balance) : '…'} h</span>
+              </div>
+              {c && <div className="muted small">{o ? `${h(c.opening)} h at ${o.as_of}` : 'No starting balance'} + {h(c.accrued)} h earned − {h(c.taken)} h taken</div>}
+              <div className="lb-edit">
+                <label className="field">Starting balance<input type="number" step="0.01" inputMode="decimal" value={o?.hours ?? ''} placeholder="From payroll" onChange={(e) => set(t.id, 'hours', e.target.value)} /></label>
+                <label className="field">As at<input type="date" max={today} value={o?.as_of ?? ''} onChange={(e) => set(t.id, 'as_of', e.target.value)} /></label>
+              </div>
+            </div>
+          );
+        })}
       </div>
+      {dirty && <button type="button" className="primary" disabled={busy} onClick={save} style={{ marginTop: 8 }}>Save starting balances</button>}
     </div>
   );
 }

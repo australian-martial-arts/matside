@@ -1,0 +1,9 @@
+-- Leave entitlements worked out from records (applied live 13 Dec 2026):
+--   balance = starting balance from payroll (rs_leave_openings: hours as at a date)
+--           + accrues_per_hour x approved ordinary hours since that date (full-time capped at 38 h a week)
+--           - approved leave of that type since that date
+-- public.rs_leave_calc(member, type) returns the breakdown; public.rs_leave_refresh(member) stores the result
+-- in rs_leave_balances (triggers on rs_timesheets, rs_leave_requests, rs_leave_openings and employment type).
+-- The old step-by-step accrual trigger rs_timesheets_accrual was dropped.
+-- Long service leave set to 0.01667 per hour (NSW, 1/60) for full-time, part-time and casual staff.
+-- See the live definitions in the database for the full SQL.
