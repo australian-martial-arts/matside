@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { basePath } from '@/lib/supabase';
+import { IN_AMAOS } from '@/lib/amaos';
 import { useApp } from '@/lib/app';
 import { enablePush, isIos, isStandalone, pushSupported, subscribeDevice, sendTestPush } from '@/lib/push';
 
@@ -26,7 +27,8 @@ export const applyUpdate = () => location.reload();
 export function PwaRegister() {
   useEffect(() => {
     let reg: ServiceWorkerRegistration | undefined;
-    if ('serviceWorker' in navigator && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+    // Inside AMA OS, AMA OS's own service worker looks after alerts; this copy doesn't add one
+    if (!IN_AMAOS && 'serviceWorker' in navigator && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
       navigator.serviceWorker.register(`${basePath}/sw.js`, { scope: `${basePath}/`, updateViaCache: 'none' }).then((r) => { reg = r; }).catch(() => {});
       let reloaded = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && document.visibilityState === 'hidden') { reloaded = true; location.reload(); } });

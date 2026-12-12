@@ -5,6 +5,7 @@ import { supabase, errMsg } from '@/lib/supabase';
 import { useApp } from '@/lib/app';
 import { Field, Loading } from '@/components/ui';
 import { TIMEZONES } from '@/lib/time';
+import { IN_AMAOS } from '@/lib/amaos';
 
 const STARTER: Record<string, { areas: [string, string][] }> = {
   martial: { areas: [['Front desk', '#64748b'], ['Little ones', '#f59e0b'], ['Juniors', '#2563eb'], ['Teens and adults', '#b4232a'], ['Private lessons', '#7c3aed']] },
@@ -32,6 +33,21 @@ export default function Setup() {
   }, [app.session, you]);
 
   if (!app.ready || !app.session) return <Loading />;
+
+  // Inside AMA OS nobody sets up a new business: this sign-in just isn't linked to a Matside staff profile yet
+  if (IN_AMAOS && !app.businesses.length) return (
+    <div className="auth">
+      <div className="card stack" style={{ maxWidth: 460 }}>
+        <div className="brand"><img src={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/icon-192.png`} alt="" />Matside</div>
+        <h2 style={{ margin: 0 }}>Not linked to Matside yet</h2>
+        <p className="muted" style={{ margin: 0 }}>
+          Your AMA OS sign-in isn&apos;t linked to a Matside staff profile. Matside links it for you when your profile has the same
+          email or mobile as AMA OS. Ask Mark or Tate to check your Matside profile, then reload.
+        </p>
+        <button className="primary big" onClick={() => app.reload()}>Reload</button>
+      </div>
+    </div>
+  );
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();

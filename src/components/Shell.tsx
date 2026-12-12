@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
 import { useApp } from '@/lib/app';
 import { supabase, basePath } from '@/lib/supabase';
+import { IN_AMAOS, tellAmaOs } from '@/lib/amaos';
 import { ROLE_LABEL } from '@/lib/types';
 import { Loading } from './ui';
 import { PushGate, UpdateBar } from './Pwa';
@@ -34,6 +35,8 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
     if (!app.session) router.replace('/login/');
     else if (!app.businesses.length) router.replace('/setup/');
   }, [app.ready, app.session, app.businesses.length, router]);
+
+  useEffect(() => { tellAmaOs(path); }, [path]);
 
   useEffect(() => {
     if (!app.me) return;
@@ -116,7 +119,7 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand"><img src={`${basePath}/icon-192.png`} alt="" />Matside</div>
+        <div className="brand"><img src={`${basePath}/icon-192.png`} alt="" />Matside{IN_AMAOS && <span className="small muted" style={{ marginLeft: 6, fontWeight: 500 }}>in AMA OS</span>}</div>
         <div className="biz">{bizPicker}</div>
         {(['manage', 'me'] as const).map((g) => {
           const items = nav.filter((n) => n.group === g);
@@ -136,7 +139,7 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
         })}
         <div className="foot">
           <div className="who"><span className="avatar">{initials(name)}</span><div><div>{name}</div><div className="role small">{app.role ? ROLE_LABEL[app.role] : ''}</div></div></div>
-          <div className="links"><button className="sm" onClick={() => setSheet(true)}>Account</button><button className="sm" onClick={signOut}>Sign out</button></div>
+          <div className="links"><button className="sm" onClick={() => setSheet(true)}>Account</button>{!IN_AMAOS && <button className="sm" onClick={signOut}>Sign out</button>}</div>
         </div>
       </aside>
       <main className={`main ${tabTitle ? "has-tab-title" : ""} ${['/shift', '/upcoming', '/privates'].includes(path.replace(/\/$/, '')) ? 'sub-page' : ''}`}>
@@ -150,7 +153,7 @@ export function Shell({ children, need }: { children: ReactNode; need?: 'manager
         <UpdateBar />
         {allowed ? children : <div className="card">You don&apos;t have access to this page.</div>}
       </main>
-      <PushGate />
+      {!IN_AMAOS && <PushGate />}
       {sheet && <AccountSheet onClose={() => setSheet(false)} />}
       {places && <PlacePicker onClose={() => setPlaces(false)} />}
       <nav className="bottom-nav" aria-label="Main">

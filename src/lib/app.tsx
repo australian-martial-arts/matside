@@ -2,7 +2,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { can as canDo, type PermKey, type Perms } from './perms';
 import type { Session } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { supabase, callAmaOs } from './supabase';
+import { IN_AMAOS } from './amaos';
 import type { Area, Business, Location, Member, MemberPrivate, Role } from './types';
 import { payFor, payForWeek, type PayResult, type PayRules, type WorkBlock } from './pay';
 import { startOfWeek, localDate } from './time';
@@ -98,6 +99,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const loadBusinesses = useCallback(async () => {
     if (!userId) return;
+    // Inside AMA OS: AMA OS accepts this person's Matside invite for them (matched to their AMA OS staff record by email or mobile)
+    if (IN_AMAOS) await callAmaOs({ act: 'mslink' });
     await supabase.rpc('rs_claim_invites');
     const [{ data: biz }, { data: pa }] = await Promise.all([
       supabase.from('rs_businesses').select('*').order('name'),

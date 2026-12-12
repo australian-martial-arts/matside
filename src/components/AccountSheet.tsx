@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { useApp } from '@/lib/app';
 import { supabase } from '@/lib/supabase';
+import { IN_AMAOS } from '@/lib/amaos';
 import { initials } from './Shell';
 import { applyUpdate, useUpdateAvailable } from './Pwa';
 import { IClose, IGift, ILogout, ISliders, IShield, IChevron } from './Icons';
@@ -51,7 +52,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
           <div className="plain-rows">
             <button className="menu-row" onClick={() => go('/account/')}><ISliders /><span className="grow">Preferences</span></button>
             {app.isSuper && <button className="menu-row" onClick={() => go('/platform/')}><IShield /><span className="grow">Super admin</span></button>}
-            <button className="menu-row" onClick={signOut}><ILogout /><span className="grow">Log out</span></button>
+            {!IN_AMAOS && <button className="menu-row" onClick={signOut}><ILogout /><span className="grow">Log out</span></button>}
           </div>
           <p className="small muted" style={{ textAlign: 'center', marginTop: 24 }}>Matside build {(process.env.NEXT_PUBLIC_BUILD_ID || 'dev').slice(-6)}</p>
         </div>

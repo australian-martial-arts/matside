@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { supabase, appUrl, errMsg } from '@/lib/supabase';
 import { useApp } from '@/lib/app';
 import { Field } from '@/components/ui';
+import { IN_AMAOS } from '@/lib/amaos';
 
 type Mode = 'signin' | 'link' | 'signup' | 'reset';
 
@@ -42,6 +43,18 @@ export default function Login() {
       setMsg({ kind: 'bad', text: errMsg(err) });
     } finally { setBusy(false); }
   };
+
+  // Inside AMA OS there is no separate Matside sign-in: the AMA OS sign-in is used
+  if (IN_AMAOS) return (
+    <div className="auth">
+      <div className="card stack">
+        <div className="brand"><img src={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/icon-192.png`} alt="" />Matside</div>
+        <h2 style={{ margin: 0 }}>Sign in to AMA OS</h2>
+        <p className="muted" style={{ margin: 0 }}>Matside in AMA OS uses your AMA OS sign-in. Sign in to AMA OS, then open Matside from the menu.</p>
+        <a className="btn primary big" href="/" target="_top" style={{ textAlign: 'center' }}>Open AMA OS</a>
+      </div>
+    </div>
+  );
 
   const titles: Record<Mode, string> = { signin: 'Sign in', link: 'Email me a sign-in link', signup: 'Create an account', reset: 'Reset your password' };
 
