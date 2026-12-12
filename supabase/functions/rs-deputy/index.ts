@@ -70,8 +70,19 @@ async function pushTimesheet(env: ReturnType<typeof deputyEnv>, biz: string, tsI
   const { data: prev } = await db.from('rs_deputy_push').select('*').eq('timesheet_id', tsId).maybeSingle();
   const back = async (kind: string, local: string) => { const { data } = await db.from('rs_deputy_map').select('deputy_id').eq('business_id', biz).eq('kind', kind).eq('local_id', local).limit(1); return data?.[0]?.deputy_id as number | undefined; };
   try {
-    // Already came from Deputy: nothing to send
-    if (await back('timesheet', tsId) && !prev?.deputy_ts_id) { await save({ state: 'from_deputy', error: null }); return { ok: true, skipped: 'from Deputy' }; }
+    // Started in Deputy: if it was clocked out in Matside and is still running in Deputy, end it there too
+    const fromDeputy = await back('timesheet', tsId);
+    if (fromDeputy && !prev?.deputy_ts_id) {
+      if (ts.clock_out) {
+        const d = await dget(env, `/api/v1/resource/Timesheet/${fromDeputy}`) as Row;
+        if (d?.IsInProgress) {
+          await dpost(env, '/api/v1/supervise/timesheet/end', { intTimesheetId: fromDeputy, intMealbreakMinute: ts.break_minutes || 0 });
+          await save({ deputy_ts_id: fromDeputy, state: 'ended', error: null });
+          return { ok: true, ended: fromDeputy };
+        }
+      }
+      await save({ state: 'from_deputy', error: null }); return { ok: true, skipped: 'from Deputy' };
+    }
     const emp = await back('employee', ts.member_id);
     if (!emp) { await save({ state: 'failed', error: 'This person is not linked to a Deputy employee' }); return { ok: false, error: 'not linked' }; }
     const unit = await back('unit', ts.area_id);

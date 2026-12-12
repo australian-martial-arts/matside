@@ -16,7 +16,8 @@ create or replace function rs_deputy_push_trg() returns trigger
 language plpgsql security definer set search_path to 'public' as $$
 declare mode text;
 begin
-  if coalesce(new.edit_reason, '') = 'Imported from Deputy' then return null; end if;
+  -- Rows the Deputy sync adds are already in Deputy; a clock-out of one is checked against Deputy by push_ts
+  if tg_op = 'INSERT' and coalesce(new.edit_reason, '') = 'Imported from Deputy' then return null; end if;
   if tg_op = 'UPDATE' and not (old.clock_out is null and new.clock_out is not null) then return null; end if;
   mode := coalesce(rs_setting(new.business_id, 'deputy_push', 'off'), 'off');
   if mode <> 'on' and position(new.member_id::text in mode) = 0 then return null; end if;
