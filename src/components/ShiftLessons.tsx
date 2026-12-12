@@ -37,10 +37,12 @@ export function ShiftLessons({ data, startAt, tz, area }: { data: MyLessons | nu
   const entry = lessonsFor(data, localDate(startAt, tz), fmtTime(startAt, tz));
   const keep = programmesForArea(area);
   const list = (entry?.lessons || []).filter((l) => keep(l.programme));
-  // The 2027 curriculum starts Mon 4 Jan 2027: nothing shows for shifts before then
-  if (!entry || list.length === 0 || entry.early || entry.day < CURRICULUM_START) return null;
+  // 12 Dec 2026 (Tate): before the 2027 curriculum starts (Mon 4 Jan 2027) shifts show week 1, as AMA OS does, so staff can get ready
+  if (!entry || list.length === 0) return null;
+  const early = entry.early || entry.day < CURRICULUM_START;
   return (
     <div className="lessons">
+      {early && <div className="muted small lesson-note">The 2027 curriculum starts Mon 4 Jan, so this is week 1 to get ready.</div>}
       {list.map((l) => (
         <button key={l.id} className={`lesson-card ${l.thumb ? 'has-th' : ''}`} onClick={() => setOpen(l)}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
