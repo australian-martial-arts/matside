@@ -1,5 +1,6 @@
 // Matside: read data from Deputy and import it. Called only by the database (x-rs-secret) or a super admin.
-// Never sends emails or texts: it only reads Deputy and writes Matside rows.
+// Never sends emails or texts. Reads Deputy into Matside; the only thing it writes to Deputy is Matside
+// clock-ins/outs (push_ts), when the business has deputy_push switched on.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
@@ -51,6 +52,61 @@ async function all(env: ReturnType<typeof deputyEnv>, obj: string, search: Recor
   const seen = new Set();
   return out.filter((r) => (r.Id == null || seen.has(r.Id) ? r.Id == null : (seen.add(r.Id), true)));
 }
+
+async function dpost(env: ReturnType<typeof deputyEnv>, path: string, body: unknown) {
+  const r = await fetch(`${env.base}${path}`, { method: 'POST', headers: { Authorization: `Bearer ${env.token}`, Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const t = await r.text();
+  let j: Row | null = null; try { j = JSON.parse(t); } catch { /* not json */ }
+  if (!r.ok) throw new Error(`Deputy ${r.status}: ${String(j?.error?.message || t).slice(0, 200)}`);
+  return j || {};
+}
+
+// Matside clock-in/out -> Deputy timesheet start/end (so Deputy and payroll see it). Records the link so the
+// Deputy sync knows the Deputy timesheet is this Matside one and never copies it back as a second timesheet.
+async function pushTimesheet(env: ReturnType<typeof deputyEnv>, biz: string, tsId: string) {
+  const { data: ts } = await db.from('rs_timesheets').select('id, member_id, shift_id, area_id, location_id, clock_in, clock_out, break_minutes, edit_reason').eq('id', tsId).eq('business_id', biz).maybeSingle();
+  if (!ts) return { ok: false, error: 'Timesheet not found' };
+  const save = async (row: Row) => { await db.from('rs_deputy_push').upsert({ timesheet_id: tsId, business_id: biz, updated_at: new Date().toISOString(), ...row }, { onConflict: 'timesheet_id' }); };
+  const { data: prev } = await db.from('rs_deputy_push').select('*').eq('timesheet_id', tsId).maybeSingle();
+  const back = async (kind: string, local: string) => { const { data } = await db.from('rs_deputy_map').select('deputy_id').eq('business_id', biz).eq('kind', kind).eq('local_id', local).limit(1); return data?.[0]?.deputy_id as number | undefined; };
+  try {
+    // Already came from Deputy: nothing to send
+    if (await back('timesheet', tsId) && !prev?.deputy_ts_id) { await save({ state: 'from_deputy', error: null }); return { ok: true, skipped: 'from Deputy' }; }
+    const emp = await back('employee', ts.member_id);
+    if (!emp) { await save({ state: 'failed', error: 'This person is not linked to a Deputy employee' }); return { ok: false, error: 'not linked' }; }
+    const unit = await back('unit', ts.area_id);
+    const roster = ts.shift_id ? await back('roster', ts.shift_id) : undefined;
+    if (!unit) { await save({ state: 'failed', error: 'This area is not linked to a Deputy area' }); return { ok: false, error: 'area not linked' }; }
+    let dts = prev?.deputy_ts_id as number | undefined;
+    if (!dts && !ts.clock_out) {
+      const r = await dpost(env, '/api/v1/supervise/timesheet/start', { intEmployeeId: emp, intOpunitId: unit, ...(roster ? { intRosterId: roster } : {}) });
+      dts = Number(r.Id || r.id);
+      if (!dts) throw new Error('Deputy did not return a timesheet');
+      await db.from('rs_deputy_map').upsert({ business_id: biz, kind: 'timesheet', deputy_id: dts, local_id: tsId, synced_at: new Date().toISOString() }, { onConflict: 'business_id,kind,deputy_id' });
+      await save({ deputy_ts_id: dts, state: 'started', error: null });
+      return { ok: true, started: dts };
+    }
+    if (ts.clock_out) {
+      if (dts && prev?.state === 'started') {
+        await dpost(env, '/api/v1/supervise/timesheet/end', { intTimesheetId: dts, intMealbreakMinute: ts.break_minutes || 0 });
+      } else if (!dts) {
+        // The clock-in never reached Deputy: add the whole timesheet with Matside's times
+        const r = await dpost(env, '/api/v1/supervise/timesheet/update', { intEmployeeId: emp, intOpunitId: unit, ...(roster ? { intRosterId: roster } : {}),
+          intStartTimestamp: Math.floor(new Date(ts.clock_in).getTime() / 1000), intEndTimestamp: Math.floor(new Date(ts.clock_out).getTime() / 1000), intMealbreakMinute: ts.break_minutes || 0, strComment: 'Clocked in Matside' });
+        dts = Number(r.Id || r.id) || undefined;
+        if (dts) await db.from('rs_deputy_map').upsert({ business_id: biz, kind: 'timesheet', deputy_id: dts, local_id: tsId, synced_at: new Date().toISOString() }, { onConflict: 'business_id,kind,deputy_id' });
+      }
+      await save({ deputy_ts_id: dts ?? null, state: 'ended', error: null });
+      return { ok: true, ended: dts };
+    }
+    return { ok: true, nothing: true };
+  } catch (e) {
+    await save({ state: 'failed', error: (e as Error).message.slice(0, 300), deputy_ts_id: dts_or(prev) });
+    return { ok: false, error: (e as Error).message };
+  }
+}
+const dts_or = (prev: Row | null) => (prev?.deputy_ts_id as number | undefined) ?? null;
+
 const trim = (v: unknown) => typeof v === 'string' ? v.slice(0, 40) : (v && typeof v === 'object') ? '[obj]' : v;
 
 const dateOnly = (s?: string | null) => (s ? String(s).slice(0, 10) : null);
@@ -400,6 +456,10 @@ Deno.serve(async (req) => {
       } catch (e) { out[o] = { error: (e as Error).message }; }
     }
     return json(out);
+  }
+  if (body.action === 'push_ts') {
+    if (!body.business || !body.timesheet_id) return json({ error: 'business and timesheet_id required' }, 400);
+    return json(await pushTimesheet(env, body.business, body.timesheet_id));
   }
   if (body.action === 'import') {
     if (!body.business) return json({ error: 'business required' }, 400);
