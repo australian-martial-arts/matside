@@ -60,11 +60,22 @@ const short = (n: string) => n.replace(/^Australian Martial Arts Academy\s*/i, '
 const ROLE: Record<string, string> = { 'system administrator': 'system_admin', 'location manager': 'location_manager', supervisor: 'supervisor', employee: 'employee', advisor: 'advisor' };
 
 async function chunked<T>(rows: T[], fn: (c: T[]) => Promise<void>, size = 400) { for (let i = 0; i < rows.length; i += size) await fn(rows.slice(i, i + size)); }
+// The database returns at most 1,000 rows per request, so read every page
+// deno-lint-ignore no-explicit-any
+async function every(q: () => any, what: string): Promise<Row[]> {
+  const out: Row[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await q().range(from, from + 999);
+    if (error) throw new Error(`${what}: ${error.message}`);
+    out.push(...(data as Row[]));
+    if (!data || data.length < 1000) return out;
+  }
+}
 async function must<T>(p: PromiseLike<{ data: T; error: any }>, what: string) { const { data, error } = await p; if (error) throw new Error(`${what}: ${error.message}`); return data; }
 
 async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: Row) {
   const log: Row = {};
-  const mapRows = await must(db.from('rs_deputy_map').select('kind, deputy_id, local_id').eq('business_id', biz), 'map');
+  const mapRows = await every(() => db.from('rs_deputy_map').select('kind, deputy_id, local_id').eq('business_id', biz).order('deputy_id'), 'map');
   const map = new Map<string, string>((mapRows as Row[]).map((r) => [`${r.kind}:${r.deputy_id}`, r.local_id]));
   const newMap: Row[] = [];
   const idFor = (kind: string, did: number) => { const k = `${kind}:${did}`; let id = map.get(k); if (!id) { id = crypto.randomUUID(); map.set(k, id); } newMap.push({ business_id: biz, kind, deputy_id: did, local_id: id, synced_at: new Date().toISOString() }); return id; };
@@ -118,6 +129,10 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   const dragons = new Map(existingAreas.filter((x) => x.name.toLowerCase() === 'little dragons').map((x) => [x.location_id, x.id]));
   const areaFor = (unitId: number, note?: string | null) => { const id = areaOf(unitId); if (!id) return undefined; return (note && /little dragon/i.test(note) && dragons.get(areaLoc.get(id))) || id; };
 
+  const userToMember = new Map<number, string>();
+  const light = opts.light === true; // quick sync: locations, areas, shifts and timesheets only
+  const memOf = (empId: number) => (empId ? map.get(`employee:${empId}`) : undefined);
+  if (!light) {
   // Staff
   const [emps, contacts, roles, agreements] = await Promise.all([all(env, 'Employee'), all(env, 'Contact'), all(env, 'EmployeeRole'), all(env, 'EmployeeAgreement')]);
   let contracts: Row[] = []; try { contracts = await all(env, 'EmploymentContract'); } catch { /* not available */ }
@@ -126,11 +141,10 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   const contractName = new Map(contracts.map((c) => [c.Id, String(c.Name || c.Title || '')]));
   const agreementOf = new Map<number, Row>();
   for (const a of agreements) if (a.Active || !agreementOf.has(a.EmployeeId)) agreementOf.set(a.EmployeeId, a);
-  const existingMem = await must(db.from('rs_members').select('id, display_name, user_id, role').eq('business_id', biz), 'members') as Row[];
-  const existingPriv = await must(db.from('rs_member_private').select('member_id, email, phone, dob').eq('business_id', biz), 'private') as Row[];
+  const existingMem = await every(() => db.from('rs_members').select('id, display_name, user_id, role').eq('business_id', biz).order('id'), 'members');
+  const existingPriv = await every(() => db.from('rs_member_private').select('member_id, email, phone, dob').eq('business_id', biz).order('member_id'), 'private');
   const privByMember = new Map(existingPriv.map((p) => [p.member_id, p]));
   const memRows: Row[] = [], privRows: Row[] = [], payRows: Row[] = [];
-  const userToMember = new Map<number, string>();
   for (const e of emps) {
     const c = contactById.get(e.Contact) || {};
     const email = String(c.Email || c.Email1 || '').trim().toLowerCase() || null;
@@ -172,14 +186,31 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   if (payRows.length) await must(db.from('rs_member_pay').upsert(payRows, { onConflict: 'member_id', defaultToNull: false }), 'save pay ids');
   await flushMap();
   log.staff_added = newMem.length; log.staff_updated = oldMem.length;
-  const memOf = (empId: number) => (empId ? map.get(`employee:${empId}`) : undefined);
+  }
 
   // Rosters
   const since = Math.floor(Date.now() / 1000) - (opts.weeks_back ?? 8) * 7 * 86400;
   const rosters = await all(env, 'Roster', { s1: { field: 'StartTime', type: 'ge', data: since } }, 20000);
+  // Deputy gives a shift a new Id when it's recreated (repeating shifts, copied weeks). Keep the same Matside
+  // shift when a "new" Deputy shift matches one Matside already has (same person, location, start and end),
+  // so reminders, calendar entries and requests stay attached.
+  const stillMapped = new Set(rosters.map((r) => map.get(`roster:${r.Id}`)).filter(Boolean) as string[]);
+  const sameKey = (m: unknown, loc: unknown, st: string, en: string) => `${m || '-'}|${loc}|${new Date(st).getTime()}|${new Date(en).getTime()}`;
+  const reuse = new Map<string, string[]>();
+  for (const x of await every(() => db.from('rs_shifts').select('id, member_id, location_id, start_at, end_at').eq('business_id', biz).gte('start_at', unix(since)).order('id'), 'shifts in range')) {
+    if (stillMapped.has(x.id)) continue;
+    const k = sameKey(x.member_id, x.location_id, x.start_at, x.end_at);
+    reuse.set(k, [...(reuse.get(k) || []), x.id]);
+  }
+  let relinked = 0;
   const shiftRows: Row[] = [];
   for (const r of rosters) {
     const area = areaFor(r.OperationalUnit, r.Comment); if (!area || !(r.EndTime > r.StartTime)) continue;
+    if (!map.has(`roster:${r.Id}`)) {
+      const ids = reuse.get(sameKey(memOf(r.Employee), areaLoc.get(area), unix(r.StartTime), unix(r.EndTime)));
+      const was = ids?.shift();
+      if (was) { map.set(`roster:${r.Id}`, was); relinked++; }
+    }
     shiftRows.push({ id: idFor('roster', r.Id), business_id: biz, location_id: areaLoc.get(area), area_id: area, member_id: memOf(r.Employee) || null, // Deputy can flag a shift "Open" while someone is still on it
       start_at: unix(r.StartTime), end_at: unix(r.EndTime), break_minutes: breakMins(r.Mealbreak), notes: r.Comment || null,
       published_at: r.Published ? (r.Modified || r.Created) : null, has_unpublished_changes: !r.Published,
@@ -190,7 +221,7 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   // Past shifts are kept for history, and so is any shift with a timesheet or a swap/offer request attached.
   if (opts.remove_missing !== false) {
     const keep = new Set(shiftRows.map((r) => r.id as string));
-    const future = await must(db.from('rs_shifts').select('id').eq('business_id', biz).gt('start_at', new Date().toISOString()), 'future shifts') as Row[];
+    const future = await every(() => db.from('rs_shifts').select('id').eq('business_id', biz).gt('start_at', new Date().toISOString()).order('id'), 'future shifts');
     const gone = future.map((r) => r.id as string).filter((id) => !keep.has(id));
     const held = new Set<string>();
     await chunked(gone, async (c) => {
@@ -203,11 +234,25 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   }
   const shiftArea = new Map(shiftRows.map((r) => [r.id, r.area_id]));
   await flushMap();
-  log.shifts = shiftRows.length;
+  // Forget Deputy ids that no longer exist for shifts in this window, so the id list doesn't grow every sync
+  const liveIds = new Set(rosters.map((r) => Number(r.Id)));
+  const inWindow = new Set(shiftRows.map((r) => r.id as string));
+  const staleMap = (mapRows as Row[]).filter((r) => r.kind === 'roster' && inWindow.has(r.local_id) && !liveIds.has(Number(r.deputy_id))).map((r) => r.deputy_id);
+  await chunked(staleMap, async (c) => { await must(db.from('rs_deputy_map').delete().eq('business_id', biz).eq('kind', 'roster').in('deputy_id', c), 'tidy map'); }, 200);
+  log.shifts = shiftRows.length; log.shifts_relinked = relinked; log.map_tidied = staleMap.length;
 
   // Timesheets
-  const sheets = await all(env, 'Timesheet', {}, 20000);
-  const existingTs = new Set(((await must(db.from('rs_timesheets').select('id').eq('business_id', biz), 'ts')) as Row[]).map((t) => t.id));
+  const tsSince = Math.floor(Date.now() / 1000) - (light ? 3 : 400) * 86400;
+  const sheets = await all(env, 'Timesheet', light ? { s1: { field: 'StartTime', type: 'ge', data: tsSince } } : {}, 20000);
+  const tsState = new Map((await every(() => db.from('rs_timesheets').select('id, edit_reason, status').eq('business_id', biz).gte('clock_in', unix(tsSince)).order('id'), 'ts')).map((t) => [t.id, t]));
+  const allTs = light ? null : new Set((await every(() => db.from('rs_timesheets').select('id').eq('business_id', biz).order('id'), 'ts all')).map((t) => t.id));
+  // A timesheet already in Matside is only updated from Deputy (clock-out, break, approval) while nobody has
+  // edited or approved it in Matside; Matside edits always record their own reason.
+  const untouched = (id: string) => { const t = tsState.get(id); return !!t && t.edit_reason === 'Imported from Deputy' && t.status !== 'approved'; };
+  const exists = (id: string) => tsState.has(id) || !!allTs?.has(id);
+  let tsUpdated = 0, tsSkippedOpen = 0;
+  // Matside allows one open clock-in per person: who already has one open (and which)
+  const openNow = new Map(((await must(db.from('rs_timesheets').select('id, member_id').eq('business_id', biz).is('clock_out', null), 'open timesheets')) as Row[]).map((t) => [t.member_id, t.id]));
   const tsRows: Row[] = [];
   const worked = new Map<string, Set<string>>();
   for (const t of sheets) {
@@ -216,16 +261,19 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
     const open = !!t.IsInProgress;
     if (!open && !(t.EndTime > t.StartTime)) continue;
     const id = idFor('timesheet', t.Id);
-    if (existingTs.has(id)) continue; // never overwrite a timesheet already in Matside
+    if (exists(id) && !untouched(id)) continue; // never overwrite a timesheet changed in Matside
+    if (open) { const o = openNow.get(mem); if (o && o !== id) { tsSkippedOpen++; continue; } openNow.set(mem, id); }
+    else if (openNow.get(mem) === id) openNow.delete(mem);
+    if (exists(id)) tsUpdated++;
     tsRows.push({ id, business_id: biz, member_id: mem, shift_id: t.Roster ? map.get(`roster:${t.Roster}`) || null : null, location_id: areaLoc.get(area), area_id: area,
       clock_in: unix(t.StartTime), clock_out: open ? null : unix(t.EndTime), break_minutes: breakMins(t.Mealbreak), source: 'manual',
       status: open ? 'open' : t.TimeApproved ? 'approved' : 'pending', notes: [t.EmployeeComment, t.SupervisorComment].filter(Boolean).join(' / ') || null,
       edit_reason: 'Imported from Deputy', approved_at: t.TimeApproved ? (t.Modified || null) : null });
     if (!worked.has(mem)) worked.set(mem, new Set()); worked.get(mem)!.add(areaLoc.get(area)!);
   }
-  await chunked(tsRows, async (c) => { await must(db.from('rs_timesheets').insert(c), 'save timesheets'); });
+  await chunked(tsRows, async (c) => { await must(db.from('rs_timesheets').upsert(c, { onConflict: 'id' }), 'save timesheets'); });
   await flushMap();
-  log.timesheets = tsRows.length;
+  log.timesheets = tsRows.length - tsUpdated; log.timesheets_updated = tsUpdated; log.timesheets_skipped_open = tsSkippedOpen;
 
   // Which locations and areas each person works in (from their shifts and timesheets)
   const memAreas = new Set<string>();
@@ -236,6 +284,8 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   if (ml.length) await must(db.from('rs_member_locations').upsert(ml, { onConflict: 'member_id,location_id', ignoreDuplicates: true }), 'staff locations');
   if (ma.length) await must(db.from('rs_member_areas').upsert(ma, { onConflict: 'member_id,area_id', ignoreDuplicates: true }), 'staff areas');
   log.staff_locations = ml.length; log.staff_areas = ma.length;
+
+  if (light) return log;
 
   // Leave types and requests
   const rules = await all(env, 'LeaveRules');
