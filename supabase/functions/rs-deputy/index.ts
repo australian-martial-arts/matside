@@ -1,6 +1,6 @@
 // Matside: read data from Deputy and import it. Called only by the database (x-rs-secret) or a super admin.
-// Never sends emails or texts. Reads Deputy into Matside; the only thing it writes to Deputy is Matside
-// clock-ins/outs (push_ts), when the business has deputy_push switched on.
+// Never sends emails or texts. Reads Deputy into Matside; it writes to Deputy only Matside clock-ins/outs (push_ts, when
+// deputy_push is on) and, since 16 Dec 2026, shifts a person changed in Matside (push_shift, when deputy_shift_push is on).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
@@ -113,6 +113,51 @@ async function pushTimesheet(env: ReturnType<typeof deputyEnv>, biz: string, tsI
     return { ok: true, nothing: true };
   } catch (e) {
     await save({ state: 'failed', error: (e as Error).message.slice(0, 300), deputy_ts_id: dts_or(prev) });
+    return { ok: false, error: (e as Error).message };
+  }
+}
+// 16 Dec 2026 (Tate: shifts two-way with Deputy, the latest change wins). A published Matside shift a person changed is saved and
+// published in Deputy (the same supervise/roster call AMA OS uses); a deleted one is discarded there. Never for a shift someone has
+// already clocked on to in Deputy.
+async function pushShift(env: ReturnType<typeof deputyEnv>, biz: string, shiftId: string, op: string, depId?: number) {
+  const save = async (row: Row) => { await db.from('rs_deputy_shift_push').update({ ...row, pushed_at: new Date().toISOString() }).eq('shift_id', shiftId); };
+  const back = async (kind: string, local: string) => { const { data } = await db.from('rs_deputy_map').select('deputy_id').eq('business_id', biz).eq('kind', kind).eq('local_id', local).limit(1); return data?.[0]?.deputy_id as number | undefined; };
+  const roster = async (id: number) => { try { const r = await dget(env, `/api/v1/resource/Roster/${id}`) as Row; return r && r.Id ? r : null; } catch (e) { if (/ 404 /.test(String(e))) return null; throw e; } };
+  try {
+    if (op === 'delete') {
+      const r = depId ? await roster(depId) : null;
+      if (!r) { await save({ state: 'deleted', error: null }); return { ok: true, gone: true }; }
+      if (r.MatchedByTimesheet) { await save({ state: 'failed_delete', error: 'Someone has clocked on to this shift in Deputy, so it was not removed there (it comes back from Deputy).' }); return { ok: false, error: 'clocked on' }; }
+      await dpost(env, '/api/v1/supervise/roster/discard', { intRosterArray: [r.Id] });
+      await db.from('rs_deputy_map').delete().eq('business_id', biz).eq('kind', 'roster').eq('deputy_id', r.Id);
+      await save({ state: 'deleted', error: null });
+      return { ok: true, deleted: r.Id };
+    }
+    const { data: s } = await db.from('rs_shifts').select('id, member_id, area_id, start_at, end_at, break_minutes, notes, published_at, has_unpublished_changes').eq('id', shiftId).eq('business_id', biz).maybeSingle();
+    if (!s) { await save({ state: 'failed', error: 'Shift not found' }); return { ok: false, error: 'not found' }; }
+    if (!s.published_at || s.has_unpublished_changes) { await save({ state: 'draft', error: null }); return { ok: true, draft: true }; }
+    let rid = await back('roster', shiftId);
+    const cur = rid ? await roster(rid) : null; if (rid && !cur) rid = undefined;
+    if (cur?.MatchedByTimesheet && Number(cur.Employee) !== Number((s.member_id && await back('employee', s.member_id)) || 0)) {
+      await save({ state: 'failed', error: 'Someone has clocked on to this shift in Deputy, so the person was not changed there.' }); return { ok: false, error: 'clocked on' };
+    }
+    const emp = s.member_id ? await back('employee', s.member_id) : 0;
+    if (s.member_id && !emp) { await save({ state: 'failed', error: 'This person is not linked to a Deputy employee' }); return { ok: false, error: 'not linked' }; }
+    // Keep Deputy's area when it is the same Matside area (several Deputy areas can share one Matside area, such as Little Dragons)
+    const { data: um } = cur ? await db.from('rs_deputy_map').select('local_id').eq('business_id', biz).eq('kind', 'unit').eq('deputy_id', cur.OperationalUnit).limit(1) : { data: null };
+    const unit = cur && (um?.[0]?.local_id === s.area_id || (s.area_id && !(await back('unit', s.area_id)))) ? Number(cur.OperationalUnit) : await back('unit', s.area_id);
+    if (!unit) { await save({ state: 'failed', error: 'This area is not linked to a Deputy area' }); return { ok: false, error: 'area not linked' }; }
+    const body: Row = { intStartTimestamp: Math.floor(new Date(s.start_at).getTime() / 1000), intEndTimestamp: Math.floor(new Date(s.end_at).getTime() / 1000), intRosterEmployee: emp || 0,
+      intOpunitId: unit, intMealbreakMinute: s.break_minutes || 0, strComment: s.notes || '', blnPublish: 1, blnForceOverwrite: 1 };
+    if (rid) body.intRosterId = rid;
+    const r = await dpost(env, '/api/v1/supervise/roster', body);
+    const id = Number(r.Id || r.id || rid) || 0;
+    if (!id) throw new Error('Deputy did not return the shift');
+    if (!rid) await db.from('rs_deputy_map').upsert({ business_id: biz, kind: 'roster', deputy_id: id, local_id: shiftId, synced_at: new Date().toISOString() }, { onConflict: 'business_id,kind,deputy_id' });
+    await save({ state: 'pushed', deputy_id: id, error: null });
+    return { ok: true, deputy_id: id };
+  } catch (e) {
+    await save({ state: op === 'delete' ? 'failed_delete' : 'failed', error: (e as Error).message.slice(0, 300) });
     return { ok: false, error: (e as Error).message };
   }
 }
@@ -271,8 +316,16 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   }
   let relinked = 0;
   const shiftRows: Row[] = [];
+  // 16 Dec 2026: shifts a person changed in Matside. The latest change wins: a Matside change after Deputy last changed the shift is
+  // not written over (it is on its way to Deputy, or waiting to be published), and a Matside shift Deputy doesn't have yet is kept.
+  const mine = new Map((await every(() => db.from('rs_deputy_shift_push').select('shift_id, state, changed_at').eq('business_id', biz).order('shift_id'), 'matside changes') as Row[])
+    .map((x) => [x.shift_id as string, x]));
+  const dTime = (r: Row) => { const v = r.Modified || r.Created; const n = typeof v === 'number' ? v * 1000 : new Date(String(v)).getTime(); return isFinite(n) ? n : 0; };
+  let keptMatside = 0;
   for (const r of rosters) {
     const area = areaFor(r.OperationalUnit, r.Comment); if (!area || !(r.EndTime > r.StartTime)) continue;
+    const ours = mine.get(map.get(`roster:${r.Id}`) || '');
+    if (ours && !['pushed', 'failed_delete'].includes(ours.state) && new Date(ours.changed_at).getTime() > dTime(r)) { idFor('roster', r.Id); keptMatside++; continue; }
     if (!map.has(`roster:${r.Id}`)) {
       const ids = reuse.get(sameKey(memOf(r.Employee), areaLoc.get(area), unix(r.StartTime), unix(r.EndTime)));
       const was = ids?.shift();
@@ -295,6 +348,7 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
       for (const t of await must(db.from('rs_timesheets').select('shift_id').in('shift_id', c), 'linked timesheets') as Row[]) held.add(t.shift_id as string);
       for (const q of await must(db.from('rs_shift_requests').select('shift_id').in('shift_id', c), 'linked requests') as Row[]) held.add(q.shift_id as string);
     }, 100);
+    for (const id of gone) { const o = mine.get(id); if (o && ['draft', 'queued', 'failed'].includes(o.state)) held.add(id); } // made or changed in Matside, not in Deputy yet
     const del = gone.filter((id) => !held.has(id));
     await chunked(del, async (c) => { await must(db.from('rs_shifts').delete().in('id', c), 'remove shifts'); }, 100);
     log.shifts_removed = del.length; log.shifts_kept_linked = gone.length - del.length;
@@ -306,7 +360,7 @@ async function runImport(env: ReturnType<typeof deputyEnv>, biz: string, opts: R
   const inWindow = new Set(shiftRows.map((r) => r.id as string));
   const staleMap = (mapRows as Row[]).filter((r) => r.kind === 'roster' && inWindow.has(r.local_id) && !liveIds.has(Number(r.deputy_id))).map((r) => r.deputy_id);
   await chunked(staleMap, async (c) => { await must(db.from('rs_deputy_map').delete().eq('business_id', biz).eq('kind', 'roster').in('deputy_id', c), 'tidy map'); }, 200);
-  log.shifts = shiftRows.length; log.shifts_relinked = relinked; log.map_tidied = staleMap.length;
+  log.shifts = shiftRows.length; log.shifts_relinked = relinked; log.map_tidied = staleMap.length; log.shifts_kept_matside = keptMatside;
 
   // Timesheets
   const tsSince = Math.floor(Date.now() / 1000) - (light ? 3 : 400) * 86400;
@@ -471,6 +525,10 @@ Deno.serve(async (req) => {
   if (body.action === 'push_ts') {
     if (!body.business || !body.timesheet_id) return json({ error: 'business and timesheet_id required' }, 400);
     return json(await pushTimesheet(env, body.business, body.timesheet_id));
+  }
+  if (body.action === 'push_shift') {
+    if (!body.business || !body.shift_id) return json({ error: 'business and shift_id required' }, 400);
+    return json(await pushShift(env, body.business, body.shift_id, body.op === 'delete' ? 'delete' : 'save', body.deputy_id ? Number(body.deputy_id) : undefined));
   }
   if (body.action === 'import') {
     if (!body.business) return json({ error: 'business required' }, 400);
