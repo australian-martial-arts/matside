@@ -77,7 +77,9 @@ import type { Availability, LeaveRequest } from './types';
 import { addDays, dayOfWeek, zoned } from './time';
 
 /** Leave and unavailability for one member on one local date. */
-export function blocksFor(memberId: string, date: string, tz: string, leave: LeaveRequest[], avail: Availability[], leaveNames: Record<string, string>): Block[] {
+/** Leave and unavailability for a person on a day. With a location, rows for other locations are ignored; without one, only
+ *  rows that apply to every location count. */
+export function blocksFor(memberId: string, date: string, tz: string, leave: LeaveRequest[], avail: Availability[], leaveNames: Record<string, string>, locationId?: string | null): Block[] {
   const out: Block[] = [];
   for (const l of leave) {
     if (l.member_id === memberId && l.status === 'approved' && date >= l.start_date && date <= l.end_date) {
@@ -87,10 +89,11 @@ export function blocksFor(memberId: string, date: string, tz: string, leave: Lea
   const dow = dayOfWeek(date);
   for (const a of avail) {
     if (a.member_id !== memberId || a.kind !== 'unavailable') continue;
-    if (!(a.weekday === dow || a.on_date === date)) continue;
+    if (a.location_id && a.location_id !== locationId) continue;
+    if (!(a.weekday === dow || a.on_date === date || (a.weekday == null && !a.on_date))) continue;
     const s = a.start_time ? zoned(date, a.start_time.slice(0, 5), tz) : zoned(date, '00:00', tz);
     const e = a.end_time ? zoned(date, a.end_time.slice(0, 5), tz) : zoned(addDays(date, 1), '00:00', tz);
-    out.push({ start: s, end: e, label: a.start_time ? `Unavailable ${a.start_time.slice(0, 5)}–${a.end_time!.slice(0, 5)}` : 'Unavailable all day', kind: 'unavailable' });
+    out.push({ start: s, end: e, label: (a.start_time ? `Unavailable ${a.start_time.slice(0, 5)}–${a.end_time!.slice(0, 5)}` : 'Unavailable all day') + (a.location_id ? ' here' : ''), kind: 'unavailable' });
   }
   return out;
 }

@@ -113,11 +113,11 @@ function Roster() {
   const missingQuals = (memberId: string | null, areaId: string, date: string) => memberId ? qualTypes
     .filter((q) => q.required_area_ids.includes(areaId) && !memberQuals.some((m) => m.member_id === memberId && m.type_id === q.id && (!q.expires || !m.expires_on || m.expires_on >= date)))
     .map((q) => q.name) : [];
-  const blocks = (memberId: string | null, date: string) => (memberId ? blocksFor(memberId, date, tz, leave, avail, leaveNames) : []);
+  const blocks = (memberId: string | null, date: string, loc: string | null | undefined = locFilter) => (memberId ? blocksFor(memberId, date, tz, leave, avail, leaveNames, loc) : []);
   const warningsFor = (s: Shift) => {
     const w = shiftWarnings(s, shifts, {
       member: app.members.find((m) => m.id === s.member_id), memberLocationIds: s.member_id ? app.memberLocations[s.member_id] : [],
-      weekStartIso, weekEndIso, locationId: s.location_id, blocks: blocks(s.member_id, localDate(s.start_at, tz)),
+      weekStartIso, weekEndIso, locationId: s.location_id, blocks: blocks(s.member_id, localDate(s.start_at, tz), s.location_id),
     });
     const mq = missingQuals(s.member_id, s.area_id, localDate(s.start_at, tz));
     return mq.length ? [...w, `Missing or expired: ${mq.join(', ')}`] : w;
@@ -485,7 +485,7 @@ function Roster() {
           needsPublish onDelete={remove} onEndNow={endNow} busy={busy}
           warnings={shiftWarnings({ id: editing.id, member_id: editing.member_id, area_id: editing.area_id, break_minutes: editing.break_minutes || 0, until_required: editing.until_required, ...toTimes(editing) }, shifts, {
             member: app.members.find((m) => m.id === editing.member_id), memberLocationIds: editing.member_id ? app.memberLocations[editing.member_id] : [],
-            weekStartIso, weekEndIso, locationId: areaById(editing.area_id)?.location_id, blocks: blocks(editing.member_id, editing.date),
+            weekStartIso, weekEndIso, locationId: areaById(editing.area_id)?.location_id, blocks: blocks(editing.member_id, editing.date, areaById(editing.area_id)?.location_id),
           }).concat(missingQuals(editing.member_id, editing.area_id, editing.date).length ? [`Missing or expired: ${missingQuals(editing.member_id, editing.area_id, editing.date).join(', ')}`] : [])}
           onOffer={offer}
           areas={editableAreas.length ? app.areas.filter((a) => !a.archived && canEditArea(a.id)) : []}

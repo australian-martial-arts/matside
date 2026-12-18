@@ -62,6 +62,7 @@ export interface Notification {
 export interface Availability {
   id: string; business_id: string; member_id: string; kind: 'unavailable' | 'preferred';
   weekday: number | null; on_date: string | null; start_time: string | null; end_time: string | null; note: string | null;
+  location_id?: string | null; // null = every location
 }
 export interface LeaveType {
   id: string; business_id: string; name: string; paid: boolean; accrues_per_hour: number; applies_to: string[];

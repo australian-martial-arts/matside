@@ -22,7 +22,7 @@ function Leave() {
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [avail, setAvail] = useState<Availability[]>([]);
   const [form, setForm] = useState<{ type: string; start: string; end: string; hours: string; reason: string; file: File | null } | null>(null);
-  const [av, setAv] = useState<{ recurring: boolean; weekday: number; date: string; allDay: boolean; start: string; end: string; kind: 'unavailable' | 'preferred'; note: string } | null>(null);
+  const [av, setAv] = useState<{ recurring: boolean; days: number[]; date: string; allDay: boolean; start: string; end: string; kind: 'unavailable' | 'preferred'; note: string; location: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -81,12 +81,17 @@ function Leave() {
 
   const saveAv = async () => {
     if (!av) return;
-    const row = {
-      business_id: biz.id, member_id: me.id, kind: av.kind, note: av.note || null,
-      weekday: av.recurring ? av.weekday : null, on_date: av.recurring ? null : av.date,
+    if (av.recurring && !av.days.length) return app.toast('Pick at least one day', 'error');
+    if (!av.allDay && !(av.end > av.start)) return app.toast('The finish time must be after the start time', 'error');
+    const base = {
+      business_id: biz.id, member_id: me.id, kind: av.kind, note: av.note || null, location_id: av.location || null,
       start_time: av.allDay ? null : av.start, end_time: av.allDay ? null : av.end,
     };
-    const { error } = await supabase.from('rs_availability').insert(row);
+    // Every week: one row per day picked (all seven = every day). One date: a single row.
+    const rows: Record<string, unknown>[] = !av.recurring ? [{ ...base, weekday: null, on_date: av.date }]
+      : av.days.length === 7 ? [{ ...base, weekday: null, on_date: null }]
+      : av.days.map((d) => ({ ...base, weekday: d, on_date: null }));
+    const { error } = await supabase.from('rs_availability').insert(rows);
     if (error) return app.toast(errMsg(error), 'error');
     setAv(null); load();
   };
@@ -96,7 +101,11 @@ function Leave() {
   };
 
   const days = form ? Math.max(1, Math.round((new Date(form.end).getTime() - new Date(form.start).getTime()) / 864e5) + 1) : 0;
-  const recurring = avail.filter((a) => a.weekday !== null);
+  const recurring = avail.filter((a) => !a.on_date);
+  const locName = (id?: string | null) => (id ? app.locations.find((l) => l.id === id)?.name || 'Unknown location' : 'All locations');
+  const myLocs = app.locations.filter((l) => !l.archived && (!(app.memberLocations[me.id] || []).length || (app.memberLocations[me.id] || []).includes(l.id)));
+  const kindBadge = (a: Availability) => <span className={`badge ${a.kind === 'unavailable' ? 'bad' : 'ok'}`}>{a.kind === 'unavailable' ? 'Not available' : 'Available'}</span>;
+  const timeTxt = (a: Availability) => (a.start_time ? `${hm(a.start_time)}–${hm(a.end_time)}` : 'all day');
   const oneOff = avail.filter((a) => a.on_date && a.on_date >= today(biz.timezone));
 
   return (
@@ -104,7 +113,7 @@ function Leave() {
       <div className="page-head">
         <h1>Leave and availability</h1>
         <div className="row">
-          {app.can('set_availability') && <button onClick={() => setAv({ recurring: true, weekday: 1, date: today(biz.timezone), allDay: true, start: '09:00', end: '17:00', kind: 'unavailable', note: '' })}>Add availability</button>}
+          {app.can('set_availability') && <button onClick={() => setAv({ recurring: true, days: [], date: today(biz.timezone), allDay: true, start: '09:00', end: '17:00', kind: 'preferred', note: '', location: app.locationId || '' })}>Add availability</button>}
           {app.can('request_leave') && <button className="primary" disabled={!myTypes.length} onClick={() => setForm({ type: myTypes[0]?.id || '', start: addDays(today(biz.timezone), 7), end: addDays(today(biz.timezone), 7), hours: '7.6', reason: '', file: null })}>Request leave</button>}
         </div>
       </div>
@@ -150,9 +159,9 @@ function Leave() {
           <div className="list">
             {recurring.map((a) => (
               <div key={a.id} className="item">
-                <div className="grow"><strong>{WEEKDAYS[a.weekday!]}</strong> {a.start_time ? `${hm(a.start_time)}–${hm(a.end_time)}` : 'all day'}
-                  {a.note && <div className="muted small">{a.note}</div>}</div>
-                <span className={`badge ${a.kind === 'unavailable' ? 'bad' : 'ok'}`}>{a.kind === 'unavailable' ? "Can't work" : 'Prefer to work'}</span>
+                <div className="grow"><strong>{a.weekday == null ? 'Every day' : WEEKDAYS[a.weekday]}</strong> {timeTxt(a)}
+                  <div className="muted small">{locName(a.location_id)}{a.note ? ` · ${a.note}` : ''}</div></div>
+                {kindBadge(a)}
                 <button className="sm" onClick={() => delAv(a.id)}>Remove</button>
               </div>
             ))}
@@ -161,9 +170,9 @@ function Leave() {
           <div className="list">
             {oneOff.map((a) => (
               <div key={a.id} className="item">
-                <div className="grow"><strong>{fmtDay(a.on_date!)}</strong> {a.start_time ? `${hm(a.start_time)}–${hm(a.end_time)}` : 'all day'}
-                  {a.note && <div className="muted small">{a.note}</div>}</div>
-                <span className={`badge ${a.kind === 'unavailable' ? 'bad' : 'ok'}`}>{a.kind === 'unavailable' ? "Can't work" : 'Prefer to work'}</span>
+                <div className="grow"><strong>{fmtDay(a.on_date!)}</strong> {timeTxt(a)}
+                  <div className="muted small">{locName(a.location_id)}{a.note ? ` · ${a.note}` : ''}</div></div>
+                {kindBadge(a)}
                 <button className="sm" onClick={() => delAv(a.id)}>Remove</button>
               </div>
             ))}
@@ -207,15 +216,29 @@ function Leave() {
       {av && (
         <Modal title="Add availability" onClose={() => setAv(null)} footer={<><button onClick={() => setAv(null)}>Cancel</button><button className="primary" onClick={saveAv}>Save</button></>}>
           <div className="seg" style={{ alignSelf: 'start' }}>
-            <button className={av.kind === 'unavailable' ? 'on' : ''} onClick={() => setAv({ ...av, kind: 'unavailable' })}>Can&apos;t work</button>
-            <button className={av.kind === 'preferred' ? 'on' : ''} onClick={() => setAv({ ...av, kind: 'preferred' })}>Prefer to work</button>
+            <button className={av.kind === 'preferred' ? 'on' : ''} onClick={() => setAv({ ...av, kind: 'preferred' })}>Available</button>
+            <button className={av.kind === 'unavailable' ? 'on' : ''} onClick={() => setAv({ ...av, kind: 'unavailable' })}>Not available</button>
           </div>
+          <Field label="Location" hint={av.kind === 'unavailable' ? 'Choose a location if you can work elsewhere but not there.' : undefined}>
+            <select value={av.location} onChange={(e) => setAv({ ...av, location: e.target.value })}>
+              <option value="">All locations</option>
+              {myLocs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          </Field>
           <div className="seg" style={{ alignSelf: 'start' }}>
             <button className={av.recurring ? 'on' : ''} onClick={() => setAv({ ...av, recurring: true })}>Every week</button>
             <button className={!av.recurring ? 'on' : ''} onClick={() => setAv({ ...av, recurring: false })}>One date</button>
           </div>
           {av.recurring
-            ? <Field label="Day"><select value={av.weekday} onChange={(e) => setAv({ ...av, weekday: Number(e.target.value) })}>{WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></Field>
+            ? <Field label="Days">
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  {[1, 2, 3, 4, 5, 6, 0].map((i) => (
+                    <button key={i} type="button" className={`sm ${av.days.includes(i) ? 'primary' : ''}`} aria-pressed={av.days.includes(i)}
+                      onClick={() => setAv({ ...av, days: av.days.includes(i) ? av.days.filter((x) => x !== i) : [...av.days, i] })}>{WEEKDAYS[i].slice(0, 3)}</button>
+                  ))}
+                  <button type="button" className="sm" onClick={() => setAv({ ...av, days: av.days.length === 7 ? [] : [0, 1, 2, 3, 4, 5, 6] })}>{av.days.length === 7 ? 'Clear' : 'Every day'}</button>
+                </div>
+              </Field>
             : <Field label="Date"><input type="date" value={av.date} onChange={(e) => setAv({ ...av, date: e.target.value })} /></Field>}
           <label className="check"><input type="checkbox" checked={av.allDay} onChange={(e) => setAv({ ...av, allDay: e.target.checked })} />All day</label>
           {!av.allDay && (
